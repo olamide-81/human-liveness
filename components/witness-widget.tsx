@@ -5,12 +5,16 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  capturePortrait,
+  canvasFromBlob,
+  captureStills,
+  describeFace,
   drawSquareFrame,
   frameBrightness,
   loadHuman,
   observe,
+  readIdFace,
 } from "@/lib/human";
+import { descriptorSimilarity, samePerson } from "@/lib/match";
 import {
   createSession,
   reduceSession,
@@ -23,14 +27,20 @@ import { WITNESS_SOURCE, type WitnessResult } from "@/lib/types";
 type Screen =
   | "intro"
   | "bad-reference"
+  | "id"
   | "starting"
   | "live"
+  | "matching"
   | "passed"
+  | "unmatched"
   | "failed"
   | "camera-error"
   | "model-error";
 
+type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unreadable" | "too-big";
+
 const MIN_REFERENCE = 10;
+const MAX_ID_BYTES = 12 * 1024 * 1024;
 
 export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const givenReference = referenceId.trim();
@@ -41,6 +51,9 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   );
   const [session, setSession] = useState<SessionState>(() => createSession(0));
   const [selfie, setSelfie] = useState("");
+  const [idPortrait, setIdPortrait] = useState("");
+  const [idStatus, setIdStatus] = useState<IdStatus>("empty");
+  const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -52,6 +65,9 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     undefined,
   );
   const referenceRef = useRef(givenReference);
+  const idEmbeddingRef = useRef<number[] | null>(null);
+  const idPortraitRef = useRef("");
+  const idRequestRef = useRef(0);
   const reportedRef = useRef(false);
   const startingRef = useRef(false);
   const aliveRef = useRef(true);
@@ -93,6 +109,45 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     if (!video || !canvas || !human) return;
 
     let stopped = false;
+
+    async function finishMatch(
+      photo: string,
+      matchCanvas: HTMLCanvasElement | null,
+      passed: SessionState,
+    ) {
+      const matcher = humanRef.current;
+      const idEmbedding = idEmbeddingRef.current;
+      try {
+        const liveEmbedding =
+          matcher && matchCanvas ? await describeFace(matcher, matchCanvas) : null;
+        const similarity =
+          liveEmbedding && idEmbedding
+            ? descriptorSimilarity(idEmbedding, liveEmbedding)
+            : null;
+        if (!aliveRef.current) return;
+        setFaceMatch(similarity);
+        if (similarity != null && samePerson(similarity)) {
+          if (!reportedRef.current) {
+            reportedRef.current = true;
+            publishPass(
+              referenceRef.current,
+              photo,
+              passed,
+              similarity,
+              idPortraitRef.current,
+            );
+          }
+          setScreen("passed");
+          return;
+        }
+        setScreen("unmatched");
+      } catch {
+        if (!aliveRef.current) return;
+        setError("We couldn't compare the faces. Try again.");
+        setScreen("model-error");
+      }
+    }
+
     async function loop() {
       while (!stopped && video && canvas && human) {
         if (video.readyState < 2 || !drawSquareFrame(video, canvas)) {
@@ -111,16 +166,14 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
           sessionRef.current = next;
           setSession(next);
           if (next.phase.kind === "passed") {
-            const photo = capturePortrait(video, lastBoxRef.current);
+            const stills = captureStills(video, lastBoxRef.current);
+            const photo = stills?.displayUrl ?? "";
             setSelfie(photo);
-            if (!reportedRef.current) {
-              reportedRef.current = true;
-              publishPass(referenceRef.current, photo, next);
-            }
-            setScreen("passed");
             stopStream(streamRef.current);
             streamRef.current = null;
             stopped = true;
+            setScreen("matching");
+            void finishMatch(photo, stills?.matchCanvas ?? null, next);
             return;
           }
           if (next.phase.kind === "failed") {
@@ -144,7 +197,12 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
   async function begin() {
     if (startingRef.current || referenceTooShort) return;
+    if (!idEmbeddingRef.current) {
+      setScreen("id");
+      return;
+    }
     startingRef.current = true;
+    setFaceMatch(undefined);
     setError("");
     setScreen("starting");
     try {
@@ -204,6 +262,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   }
 
   function retry() {
+    setFaceMatch(undefined);
     if (!streamRef.current || !humanRef.current) {
       void begin();
       return;
@@ -214,6 +273,69 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     setSelfie("");
     reportedRef.current = false;
     setScreen("live");
+  }
+
+  function replaceId() {
+    idRequestRef.current += 1;
+    idEmbeddingRef.current = null;
+    idPortraitRef.current = "";
+    setIdPortrait("");
+    setIdStatus("empty");
+    setFaceMatch(undefined);
+    setScreen("id");
+  }
+
+  async function onIdFile(file: File | undefined) {
+    const request = ++idRequestRef.current;
+    if (!file) return;
+    if (file.size === 0 || file.size > MAX_ID_BYTES) {
+      setIdStatus(file.size > MAX_ID_BYTES ? "too-big" : "unreadable");
+      setIdPortrait("");
+      idEmbeddingRef.current = null;
+      idPortraitRef.current = "";
+      return;
+    }
+    if (file.type && !file.type.startsWith("image/")) {
+      setIdStatus("unreadable");
+      setIdPortrait("");
+      idEmbeddingRef.current = null;
+      idPortraitRef.current = "";
+      return;
+    }
+    setIdStatus("reading");
+    setIdPortrait("");
+    idEmbeddingRef.current = null;
+    idPortraitRef.current = "";
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await canvasFromBlob(file);
+    } catch {
+      if (!aliveRef.current || idRequestRef.current !== request) return;
+      setIdStatus("unreadable");
+      return;
+    }
+    try {
+      const human = await loadHuman();
+      if (!aliveRef.current || idRequestRef.current !== request) return;
+      humanRef.current = human;
+      const face = await readIdFace(human, canvas);
+      if (!aliveRef.current || idRequestRef.current !== request) return;
+      if (!face) {
+        setIdStatus("no-face");
+        return;
+      }
+      idEmbeddingRef.current = face.embedding;
+      idPortraitRef.current = face.portraitUrl;
+      setIdPortrait(face.portraitUrl);
+      setIdStatus("ready");
+    } catch (caught) {
+      if (!aliveRef.current || idRequestRef.current !== request) return;
+      setIdStatus("empty");
+      setError(
+        caught instanceof Error ? caught.message : "The face check could not start.",
+      );
+      setScreen("model-error");
+    }
   }
 
   const hint = session.phase.kind === "running" ? session.phase.hint : "";
@@ -228,7 +350,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             Witness
           </p>
           <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">
-            Face check
+            ID and camera
           </p>
         </div>
         <Button
@@ -251,10 +373,24 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-6">
         {screen === "intro" && (
-          <Intro onStart={() => void begin()} buttonRef={primaryRef} />
+          <Intro onStart={() => setScreen("id")} buttonRef={primaryRef} />
         )}
         {screen === "bad-reference" && <BadReference />}
+        {screen === "id" && (
+          <IdStep
+            status={idStatus}
+            portrait={idPortrait}
+            onFile={(file) => void onIdFile(file)}
+            onStart={() => void begin()}
+          />
+        )}
         {screen === "starting" && <StatusBlock title="Getting ready…" body="Allow the camera when the browser asks. This takes a few seconds the first time." />}
+        {screen === "matching" && (
+          <StatusBlock
+            title="Comparing the faces…"
+            body="Checking the person at the camera against the face on the ID."
+          />
+        )}
         {screen === "live" && (
           <LiveStage
             canvasRef={canvasRef}
@@ -267,11 +403,32 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
           <Outcome
             tone="pass"
             title="You're confirmed"
-            body="A live face was in front of the camera."
+            body="The live face matches the photo on the ID."
             selfie={selfie}
+            idPortrait={idPortrait}
             scores={session.phase.kind === "passed" ? session.phase.scores : null}
+            faceMatch={faceMatch}
             action="Done"
             onAction={leave}
+          />
+        )}
+        {screen === "unmatched" && session.phase.kind === "passed" && (
+          <Outcome
+            tone="fail"
+            title="The faces don't match"
+            body={
+              faceMatch == null
+                ? "We couldn't compare this face with the ID. Try the camera again, in brighter light."
+                : "The person at the camera doesn't look like the face on the ID."
+            }
+            selfie={selfie}
+            idPortrait={idPortrait}
+            scores={session.phase.scores}
+            faceMatch={faceMatch}
+            action="Try the camera again"
+            onAction={retry}
+            secondary="Use a different ID"
+            onSecondary={replaceId}
           />
         )}
         {screen === "failed" && session.phase.kind === "failed" && (
@@ -297,7 +454,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         )}
         {screen === "model-error" && (
           <StatusBlock
-            title="The face check didn't start"
+            title="The face check stopped"
             body={error || "Check your connection and try again."}
             action="Try again"
             onAction={() => void begin()}
@@ -322,8 +479,9 @@ function Intro({
           Confirm it&apos;s you
         </h1>
         <p className="mt-3 max-w-sm text-[15px] leading-6 text-muted-foreground">
-          We&apos;ll use your camera for a few seconds. Look ahead, blink, and
-          turn your head. A photo will not pass.
+          Add a photo of your ID, then look at the camera. Blink and turn your
+          head. The live face has to match the ID. A photo held up to the
+          camera will not pass.
         </p>
         <ol className="mt-8 space-y-3 text-sm">
           {[
@@ -345,8 +503,90 @@ function Intro({
         className="h-12 w-full text-base"
         onClick={onStart}
       >
-        Open camera
+        Add an ID photo
       </Button>
+    </div>
+  );
+}
+
+function IdStep({
+  status,
+  portrait,
+  onFile,
+  onStart,
+}: {
+  status: IdStatus;
+  portrait: string;
+  onFile: (file: File | undefined) => void;
+  onStart: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const note =
+    status === "reading"
+      ? "Looking for the face printed on the ID. This takes a few seconds the first time."
+      : status === "ready"
+        ? "We'll compare the camera with this face."
+        : status === "no-face"
+          ? "We couldn't find a face. Use a clearer picture of the portrait on the ID."
+          : status === "too-big"
+            ? "That photo is too large. Try one under 12 MB."
+            : status === "unreadable"
+              ? "We couldn't read that photo. Try a JPEG or PNG."
+              : "Choose a picture that shows the face printed on the ID. It stays in this browser.";
+  const problem = status === "no-face" || status === "too-big" || status === "unreadable";
+
+  function pick() {
+    const input = fileRef.current;
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col justify-center">
+        <h1 className="font-heading text-[2rem] leading-[1.15] tracking-tight">
+          Photo of your ID
+        </h1>
+        <p
+          className={`mt-3 max-w-sm text-[15px] leading-6 ${problem ? "text-[#8d3a32]" : "text-muted-foreground"}`}
+          role={problem ? "alert" : undefined}
+          aria-live="polite"
+        >
+          {note}
+        </p>
+        {portrait && (
+          // The crop was made in this browser from the photo just chosen.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={portrait}
+            alt="Face found on the ID"
+            className="mt-8 size-36 rounded-2xl object-cover"
+          />
+        )}
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-label="Photo of the ID"
+        onChange={(event) => onFile(event.target.files?.[0])}
+      />
+      <div className="flex flex-col gap-3">
+        {status === "ready" && (
+          <Button variant="outline" className="h-12 w-full text-base" onClick={pick}>
+            Choose another
+          </Button>
+        )}
+        <Button
+          className="h-12 w-full text-base"
+          disabled={status === "reading"}
+          onClick={status === "ready" ? onStart : pick}
+        >
+          {status === "reading" ? "Looking…" : status === "ready" ? "Open camera" : "Choose photo"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -448,29 +688,59 @@ function Outcome({
   title,
   body,
   selfie,
+  idPortrait,
   scores,
+  faceMatch,
   action,
   onAction,
+  secondary,
+  onSecondary,
 }: {
   tone: "pass" | "fail";
   title: string;
   body: string;
   selfie?: string;
+  idPortrait?: string;
   scores: { looksReal: number | null; looksLive: number | null } | null;
+  faceMatch?: number | null;
   action: string;
   onAction: () => void;
+  secondary?: string;
+  onSecondary?: () => void;
 }) {
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center text-center">
-        {selfie ? (
-          // The photo is a data URL captured a moment ago in this browser.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={selfie}
-            alt="Photo taken during the face check"
-            className="size-40 rounded-full object-cover"
-          />
+        {selfie || idPortrait ? (
+          <div className="flex items-end gap-4">
+            {selfie && (
+              <figure>
+                {/* Captured in this browser a moment ago. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={selfie}
+                  alt="Photo taken during the face check"
+                  className="size-28 rounded-full object-cover"
+                />
+                <figcaption className="mt-2 text-xs tracking-wide text-muted-foreground uppercase">
+                  Camera
+                </figcaption>
+              </figure>
+            )}
+            {idPortrait && (
+              <figure>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={idPortrait}
+                  alt="Face from the ID"
+                  className="size-28 rounded-2xl object-cover"
+                />
+                <figcaption className="mt-2 text-xs tracking-wide text-muted-foreground uppercase">
+                  ID
+                </figcaption>
+              </figure>
+            )}
+          </div>
         ) : (
           <div
             className={`grid size-16 place-items-center rounded-full text-sm font-medium ${
@@ -492,12 +762,22 @@ function Outcome({
           <dl className="mt-6 w-full max-w-xs space-y-2 text-left text-sm">
             <ScoreRow label="Looks like a real face" value={scores.looksReal} />
             <ScoreRow label="Looks like a live camera" value={scores.looksLive} />
+            {faceMatch !== undefined && (
+              <ScoreRow label="Matches the ID" value={faceMatch} />
+            )}
           </dl>
         )}
       </div>
-      <Button className="h-12 w-full text-base" onClick={onAction}>
-        {action}
-      </Button>
+      <div className="flex flex-col gap-3">
+        {secondary && onSecondary && (
+          <Button variant="outline" className="h-12 w-full text-base" onClick={onSecondary}>
+            {secondary}
+          </Button>
+        )}
+        <Button className="h-12 w-full text-base" onClick={onAction}>
+          {action}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -554,7 +834,13 @@ function publish(message: Record<string, unknown> & { type: string }) {
   );
 }
 
-function publishPass(referenceId: string, photo: string, next: SessionState) {
+function publishPass(
+  referenceId: string,
+  photo: string,
+  next: SessionState,
+  faceMatch: number,
+  idPortrait: string,
+) {
   if (next.phase.kind !== "passed") return;
   const scores = next.phase.scores;
   if (scores.looksReal == null || scores.looksLive == null) return;
@@ -563,12 +849,15 @@ function publishPass(referenceId: string, photo: string, next: SessionState) {
     status: "passed",
     completedAt: new Date().toISOString(),
     selfieDataUrl: photo,
+    idPortraitDataUrl: idPortrait,
     checks: {
       singleFace: true,
       centered: true,
       blinked: true,
       turnedLeft: true,
       turnedRight: true,
+      samePerson: true,
+      faceMatch,
       looksReal: scores.looksReal,
       looksLive: scores.looksLive,
     },

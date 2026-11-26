@@ -89,8 +89,9 @@ export function ArcaDesk() {
           A short face check, the way a signup would ask for it.
         </h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
-          Pretend you are opening an Arca account. The camera stays on this
-          page. Nothing is saved, and you can close it at any time.
+          Pretend you are opening an Arca account. Add a photo of an ID, then
+          do a short camera check. Both stay in this browser, and you can close
+          it at any time.
         </p>
 
         <section className="mt-8 rounded-[28px] border border-border bg-card p-5">
@@ -117,7 +118,9 @@ export function ArcaDesk() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">Confirm it&apos;s you</p>
                 <p className="text-sm text-muted-foreground">
-                  {result ? "Camera check finished" : "A short camera check"}
+                  {result
+                    ? "ID and camera check finished"
+                    : "An ID photo, then a camera check"}
                 </p>
               </div>
             </li>
@@ -140,7 +143,7 @@ export function ArcaDesk() {
             {ready
               ? result
                 ? "Check again"
-                : "Verify with camera"
+                : "Verify with ID"
               : "Loading the check…"}
           </Button>
           {error && (
@@ -153,8 +156,9 @@ export function ArcaDesk() {
         {result && <Confirmation result={result} />}
 
         <p className="mt-8 text-sm leading-6 text-muted-foreground">
-          A still photo should not pass. A video of a face, played on another
-          phone, can still get through. Share this as a sample of the flow.
+          A still photo held up to the camera should not pass. A video of a
+          face, played on another phone, can still get through. The face on the
+          ID has to match the person at the camera.
         </p>
       </main>
     </div>
@@ -165,13 +169,21 @@ function Confirmation({ result }: { result: WitnessResult }) {
   return (
     <section className="mt-4 rounded-[28px] border border-border bg-card p-5">
       <div className="flex items-center gap-4">
-        {/* Captured in this browser a moment ago. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={result.selfieDataUrl}
-          alt="Photo from the face check"
-          className="size-16 rounded-full object-cover"
-        />
+        <div className="flex gap-2">
+          {/* Captured in this browser a moment ago. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={result.selfieDataUrl}
+            alt="Photo from the camera"
+            className="size-16 rounded-full object-cover"
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={result.idPortraitDataUrl}
+            alt="Face from the ID"
+            className="size-16 rounded-2xl object-cover"
+          />
+        </div>
         <div>
           <p className="font-heading text-xl tracking-tight">You&apos;re confirmed</p>
           <p className="text-sm text-muted-foreground">
@@ -182,6 +194,7 @@ function Confirmation({ result }: { result: WitnessResult }) {
       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
         <Score label="Looks like a real face" value={result.checks.looksReal} />
         <Score label="Looks like a live camera" value={result.checks.looksLive} />
+        <Score label="Matches the ID" value={result.checks.faceMatch} />
       </dl>
     </section>
   );

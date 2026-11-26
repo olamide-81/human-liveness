@@ -10,12 +10,18 @@ export type WitnessResult = {
   status: "passed";
   completedAt: string;
   selfieDataUrl: string;
+  /** Crop of the face found on the uploaded ID. */
+  idPortraitDataUrl: string;
   checks: {
     singleFace: true;
     centered: true;
     blinked: true;
     turnedLeft: true;
     turnedRight: true;
+    /** The live face and the ID face cleared the match line. */
+    samePerson: true;
+    /** How alike the two faces are. 0 to 1. At least 0.32 means the same person. */
+    faceMatch: number;
   } & WitnessScores;
 };
 
