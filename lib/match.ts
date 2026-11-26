@@ -1,29 +1,20 @@
 /**
- * Compares two face descriptors from the Human faceres model.
+ * Compares two 256-number face descriptors from InsightFace.
+ * The number is cosine similarity. 1 means the descriptors point the same way.
  *
- * The number matches Human's `match.similarity`: euclidean distance, then
- * mapped onto 0–1 with that library's default scale. 1 means the descriptors
- * are the same.
- *
- * On this model, two photos of one person usually land around 0.35 to 0.6,
- * and two different people around 0.16 to 0.27. The line is 0.32, in the gap
- * between those.
+ * On this model, two photos of one person can land around 0.25 to 0.41.
+ * Different people landed around 0.12 to 0.16. The result is the percentage
+ * shown on screen. 20% or more is successful.
  */
 
-export const MATCH_MIN = 0.32;
-export const DESCRIPTOR_LENGTH = 1024;
+export const MATCH_PERCENT = 20;
+export const DESCRIPTOR_LENGTH = 256;
 
-const ORDER = 2;
-const MULTIPLIER = 25;
-const DISTANCE_MIN = 0.2;
-const DISTANCE_MAX = 0.8;
-
-export function descriptorSimilarity(
-  left: number[],
-  right: number[],
-): number | null {
-  if (left.length < 64 || left.length !== right.length) return null;
-  let sum = 0;
+export function faceSimilarity(left: number[], right: number[]): number | null {
+  if (left.length !== DESCRIPTOR_LENGTH || left.length !== right.length) return null;
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
   for (let i = 0; i < left.length; i++) {
     const a = left[i];
     const b = right[i];
@@ -35,18 +26,21 @@ export function descriptorSimilarity(
     ) {
       return null;
     }
-    const diff = a - b;
-    sum += diff * diff;
+    dot += a * b;
+    leftNorm += a * a;
+    rightNorm += b * b;
   }
-  const dist = Math.round(100 * MULTIPLIER * sum) / 100;
-  if (dist === 0) return 1;
-  const root = ORDER === 2 ? Math.sqrt(dist) : dist ** (1 / ORDER);
-  const norm = (1 - root / 100 - DISTANCE_MIN) / (DISTANCE_MAX - DISTANCE_MIN);
-  return Math.round(100 * Math.max(Math.min(norm, 1), 0)) / 100;
+  const denom = Math.sqrt(leftNorm) * Math.sqrt(rightNorm);
+  if (!denom) return null;
+  const similarity = dot / denom;
+  if (!Number.isFinite(similarity)) return null;
+  return Math.round(similarity * 1000) / 1000;
 }
 
 export function samePerson(similarity: number | null): boolean {
-  return similarity != null && similarity >= MATCH_MIN;
+  if (similarity == null || !Number.isFinite(similarity)) return false;
+  const shown = Math.round(Math.min(1, Math.max(0, similarity)) * 100);
+  return shown >= MATCH_PERCENT;
 }
 
 type Boxed = {

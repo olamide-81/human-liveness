@@ -1,4 +1,3 @@
-import { DESCRIPTOR_LENGTH, largestFace } from "@/lib/match";
 import type { ImageFacing, Observation } from "@/lib/session";
 
 const FRAME = 480;
@@ -7,7 +6,6 @@ type Box = [number, number, number, number];
 
 type DetectedFace = {
   boxRaw?: Box;
-  embedding?: number[];
   real?: number;
   live?: number;
   rotation?: { angle: { roll: number; pitch: number; yaw: number } } | null;
@@ -22,11 +20,6 @@ type HumanInstance = {
   load: () => Promise<void>;
   warmup: () => Promise<void>;
   detect: (input: HTMLCanvasElement) => Promise<Detection>;
-  config: {
-    face: {
-      description: { enabled: boolean };
-    };
-  };
 };
 
 type HumanModule = {
@@ -253,64 +246,6 @@ export async function canvasFromBlob(blob: Blob): Promise<HTMLCanvasElement> {
   } finally {
     bitmap.close();
   }
-}
-
-export async function readIdFace(
-  human: HumanInstance,
-  source: HTMLCanvasElement,
-): Promise<{ embedding: number[]; portraitUrl: string } | null> {
-  return withDescription(human, async () => {
-    const found = await human.detect(source);
-    const face = largestFace(found.face ?? []);
-    if (!face?.boxRaw) return null;
-    const portrait = drawPortrait(
-      source,
-      source.width,
-      source.height,
-      face.boxRaw,
-      false,
-      false,
-    );
-    if (!portrait) return null;
-    const again = await human.detect(portrait);
-    const embedding = usable(largestFace(again.face ?? [])) ?? usable(face);
-    if (!embedding) return null;
-    return { embedding, portraitUrl: portrait.toDataURL("image/jpeg", 0.92) };
-  });
-}
-
-export async function describeFace(
-  human: HumanInstance,
-  source: HTMLCanvasElement,
-): Promise<number[] | null> {
-  return withDescription(human, async () => {
-    const found = await human.detect(source);
-    return usable(largestFace(found.face ?? []));
-  });
-}
-
-async function withDescription<T>(
-  human: HumanInstance,
-  run: () => Promise<T>,
-): Promise<T> {
-  const description = human.config.face.description;
-  const previous = description.enabled;
-  description.enabled = true;
-  try {
-    await human.load();
-    return await run();
-  } finally {
-    description.enabled = previous;
-  }
-}
-
-function usable(face: DetectedFace | null): number[] | null {
-  const embedding = face?.embedding;
-  if (!embedding || embedding.length !== DESCRIPTOR_LENGTH) return null;
-  for (const value of embedding) {
-    if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  }
-  return embedding.slice();
 }
 
 const PORTRAIT = 480;

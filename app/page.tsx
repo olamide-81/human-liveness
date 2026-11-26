@@ -1,5 +1,5 @@
-import { ArcaDesk } from "@/components/arca-desk";
+import { TestDesk } from "@/components/test-desk";
 
 export default function HomePage() {
-  return <ArcaDesk />;
+  return <TestDesk />;
 }

@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import {
   canvasFromBlob,
   captureStills,
-  describeFace,
   drawSquareFrame,
   frameBrightness,
   loadHuman,
   observe,
-  readIdFace,
 } from "@/lib/human";
-import { descriptorSimilarity, samePerson } from "@/lib/match";
+import { faceSimilarity, samePerson } from "@/lib/match";
+import { loadRecognizer, readFace, readIdFace } from "@/lib/recognize";
 import {
   createSession,
   reduceSession,
@@ -37,7 +36,7 @@ type Screen =
   | "camera-error"
   | "model-error";
 
-type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unreadable" | "too-big";
+type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unclear" | "unreadable" | "too-big";
 
 const MIN_REFERENCE = 10;
 const MAX_ID_BYTES = 12 * 1024 * 1024;
@@ -86,6 +85,9 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     aliveRef.current = true;
     publish({ type: "ready" });
     primaryRef.current?.focus();
+    void loadRecognizer().catch(() => {
+      /* The ID step reports a load failure when the person adds a photo. */
+    });
     return () => {
       aliveRef.current = false;
       stopStream(streamRef.current);
@@ -115,25 +117,21 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
       matchCanvas: HTMLCanvasElement | null,
       passed: SessionState,
     ) {
-      const matcher = humanRef.current;
       const idEmbedding = idEmbeddingRef.current;
       try {
-        const liveEmbedding =
-          matcher && matchCanvas ? await describeFace(matcher, matchCanvas) : null;
-        const similarity =
-          liveEmbedding && idEmbedding
-            ? descriptorSimilarity(idEmbedding, liveEmbedding)
-            : null;
+        const live = matchCanvas ? await readFace(matchCanvas) : null;
+        const distance =
+          live && idEmbedding ? faceSimilarity(idEmbedding, live.embedding) : null;
         if (!aliveRef.current) return;
-        setFaceMatch(similarity);
-        if (similarity != null && samePerson(similarity)) {
+        setFaceMatch(distance);
+        if (distance != null && samePerson(distance)) {
           if (!reportedRef.current) {
             reportedRef.current = true;
             publishPass(
               referenceRef.current,
               photo,
               passed,
-              similarity,
+              distance,
               idPortraitRef.current,
             );
           }
@@ -315,13 +313,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
       return;
     }
     try {
-      const human = await loadHuman();
+      const face = await readIdFace(canvas);
       if (!aliveRef.current || idRequestRef.current !== request) return;
-      humanRef.current = human;
-      const face = await readIdFace(human, canvas);
-      if (!aliveRef.current || idRequestRef.current !== request) return;
-      if (!face) {
-        setIdStatus("no-face");
+      if (face.status !== "ready") {
+        setIdStatus(face.status);
         return;
       }
       idEmbeddingRef.current = face.embedding;
@@ -402,8 +397,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         {screen === "passed" && (
           <Outcome
             tone="pass"
-            title="You're confirmed"
-            body="The live face matches the photo on the ID."
+            title="Successful"
+            body={faceMatchLine(faceMatch, true)}
             selfie={selfie}
             idPortrait={idPortrait}
             scores={session.phase.kind === "passed" ? session.phase.scores : null}
@@ -415,12 +410,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         {screen === "unmatched" && session.phase.kind === "passed" && (
           <Outcome
             tone="fail"
-            title="The faces don't match"
-            body={
-              faceMatch == null
-                ? "We couldn't compare this face with the ID. Try the camera again, in brighter light."
-                : "The person at the camera doesn't look like the face on the ID."
-            }
+            title="Failed"
+            body={faceMatchLine(faceMatch, false)}
             selfie={selfie}
             idPortrait={idPortrait}
             scores={session.phase.scores}
@@ -525,15 +516,17 @@ function IdStep({
     status === "reading"
       ? "Looking for the face printed on the ID. This takes a few seconds the first time."
       : status === "ready"
-        ? "We'll compare the camera with this face."
-        : status === "no-face"
-          ? "We couldn't find a face. Use a clearer picture of the portrait on the ID."
+        ? "This is the face we'll compare with the camera. If it isn't the portrait on the ID, upload a clearer photo."
+        : status === "unclear"
+          ? "This photo isn't clear enough. Upload a closer picture where the face on the ID is sharp."
+          : status === "no-face"
+            ? "We couldn't find a face. Upload a clearer picture of the portrait on the ID."
           : status === "too-big"
             ? "That photo is too large. Try one under 12 MB."
             : status === "unreadable"
               ? "We couldn't read that photo. Try a JPEG or PNG."
               : "Choose a picture that shows the face printed on the ID. It stays in this browser.";
-  const problem = status === "no-face" || status === "too-big" || status === "unreadable";
+  const problem = status === "no-face" || status === "unclear" || status === "too-big" || status === "unreadable";
 
   function pick() {
     const input = fileRef.current;
@@ -763,7 +756,7 @@ function Outcome({
             <ScoreRow label="Looks like a real face" value={scores.looksReal} />
             <ScoreRow label="Looks like a live camera" value={scores.looksLive} />
             {faceMatch !== undefined && (
-              <ScoreRow label="Matches the ID" value={faceMatch} />
+              <ScoreRow label="Face match" value={faceMatch} />
             )}
           </dl>
         )}
@@ -782,11 +775,25 @@ function Outcome({
   );
 }
 
-function ScoreRow({ label, value }: { label: string; value: number | null }) {
+function ScoreRow({
+  label,
+  value,
+  distance = false,
+}: {
+  label: string;
+  value: number | null;
+  distance?: boolean;
+}) {
+  const shown =
+    value == null || Number.isNaN(value)
+      ? "—"
+      : distance
+        ? value.toFixed(2)
+        : percent(value);
   return (
     <div className="flex items-center justify-between gap-4 border-b border-border py-2">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium">{percent(value)}</dd>
+      <dd className="font-medium">{shown}</dd>
     </div>
   );
 }
@@ -824,6 +831,13 @@ function StatusBlock({
 function percent(value: number | null): string {
   if (value == null || Number.isNaN(value)) return "—";
   return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
+}
+
+function faceMatchLine(value: number | null | undefined, passed: boolean): string {
+  if (value == null || Number.isNaN(value)) {
+    return "We couldn't compare this face with the ID. Try the camera again, in brighter light.";
+  }
+  return `Face match ${percent(value)}. ${passed ? "Successful" : "Failed"}.`;
 }
 
 function publish(message: Record<string, unknown> & { type: string }) {

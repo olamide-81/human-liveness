@@ -20,7 +20,7 @@ export type WitnessResult = {
     turnedRight: true;
     /** The live face and the ID face cleared the match line. */
     samePerson: true;
-    /** How alike the two faces are. 0 to 1. At least 0.32 means the same person. */
+    /** Cosine similarity of the two InsightFace descriptors. 20% or more, as shown, is a match. */
     faceMatch: number;
   } & WitnessScores;
 };

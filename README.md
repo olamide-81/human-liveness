@@ -1,6 +1,6 @@
 # Witness
 
-A sample face check you can open and share. A person adds a photo of an ID, then looks at the camera, blinks, and turns their head. The page compares the live face with the face on the ID and shows both photos and three scores. Nothing is sent to a server.
+A face check you can open and test. A person adds a photo of an ID, then looks at the camera, blinks, and turns their head. The page compares the live face with the face on the ID and shows both photos and three scores. Nothing is sent to a server.
 
 It is good at stopping a still photo. A video of a face, played on another phone, can still get through.
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the site and choose **Verify with camera**. Allow the camera, then follow the words on screen.
+Open the site and choose **Verify with ID**. Allow the camera, then follow the words on screen.
 
 ```bash
 npm test
@@ -29,6 +29,6 @@ npm start
 5. Turn their head right
 6. Look straight and hold still
 
-The two camera scores need to be at least 50%. The ID match needs to be at least 32%. That line is where this face model separates one person from another.
+The two camera scores need to be at least 50%. The face comparison uses [InsightFace](https://github.com/vladmandic/insightface). A face match of 20% or more is successful.
 
-The face models in `public/models` come from [Human](https://www.npmjs.com/package/@vladmandic/human) 3.3.6 (MIT). `faceres.json` is the model that compares the two faces.
+The camera models in `public/models` come from [Human](https://www.npmjs.com/package/@vladmandic/human) 3.3.6 (MIT). Face detection for the comparison comes from [face-api](https://github.com/vladmandic/face-api) (MIT). The descriptor model in `public/models/insightface` comes from [InsightFace for TFJS](https://github.com/vladmandic/insightface) (MIT).

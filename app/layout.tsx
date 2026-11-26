@@ -15,7 +15,7 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "Witness — face check",
   description:
-    "A sample signup that compares a live camera check with the face on an ID photo.",
+    "A test page that compares a live camera check with the face on an ID photo.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
