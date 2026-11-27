@@ -175,6 +175,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             return;
           }
           if (next.phase.kind === "failed") {
+            stopStream(streamRef.current);
+            streamRef.current = null;
             setScreen("failed");
             stopped = true;
           }
@@ -345,7 +347,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             Witness
           </p>
           <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">
-            ID and camera
+            {sectionLabel(screen)}
           </p>
         </div>
         <Button
@@ -405,6 +407,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             faceMatch={faceMatch}
             action="Done"
             onAction={leave}
+            secondary="Check again"
+            onSecondary={retry}
           />
         )}
         {screen === "unmatched" && session.phase.kind === "passed" && (
@@ -428,8 +432,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             title="We couldn't confirm it"
             body={session.phase.message}
             scores={session.phase.scores}
-            action="Try again"
+            action="Try the camera again"
             onAction={retry}
+            secondary="Use a different ID"
+            onSecondary={replaceId}
           />
         )}
         {screen === "camera-error" && (
@@ -826,6 +832,12 @@ function StatusBlock({
       )}
     </div>
   );
+}
+
+function sectionLabel(screen: Screen): string {
+  if (screen === "intro" || screen === "id" || screen === "bad-reference") return "ID photo";
+  if (screen === "passed" || screen === "unmatched" || screen === "failed") return "Result";
+  return "Camera";
 }
 
 function percent(value: number | null): string {

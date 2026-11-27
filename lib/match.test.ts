@@ -3,14 +3,14 @@ import test from "node:test";
 import { faceSimilarity, largestFace, samePerson } from "./match.ts";
 
 test("identical descriptors are a perfect match", () => {
-  const descriptor = Array.from({ length: 256 }, (_, index) => (index % 9) - 4);
+  const descriptor = Array.from({ length: 512 }, (_, index) => (index % 9) - 4);
   assert.equal(faceSimilarity(descriptor, descriptor), 1);
   assert.equal(samePerson(1), true);
 });
 
 test("cosine similarity is the angle between the descriptors", () => {
-  const left = Array.from({ length: 256 }, () => 0);
-  const right = Array.from({ length: 256 }, () => 0);
+  const left = Array.from({ length: 512 }, () => 0);
+  const right = Array.from({ length: 512 }, () => 0);
   left[0] = 1;
   right[1] = 1;
   assert.equal(faceSimilarity(left, right), 0);
@@ -18,15 +18,15 @@ test("cosine similarity is the angle between the descriptors", () => {
 });
 
 test("the match line follows the percentage on screen", () => {
-  assert.equal(samePerson(0.25), true);
-  assert.equal(samePerson(0.2), true);
-  assert.equal(samePerson(0.16), false);
+  assert.equal(samePerson(0.4), true);
+  assert.equal(samePerson(0.55), true);
+  assert.equal(samePerson(0.39), false);
   assert.equal(samePerson(0.08), false);
   assert.equal(samePerson(null), false);
 });
 
 test("descriptors of the wrong length cannot be compared", () => {
-  const descriptor = Array.from({ length: 256 }, () => 0.2);
+  const descriptor = Array.from({ length: 512 }, () => 0.2);
   assert.equal(faceSimilarity(descriptor, descriptor.slice(0, 64)), null);
   assert.equal(faceSimilarity([Number.NaN], [0]), null);
 });

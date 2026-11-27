@@ -1,14 +1,13 @@
 /**
- * Compares two 256-number face descriptors from InsightFace.
+ * Compares two 512-number face descriptors from EdgeFace.
  * The number is cosine similarity. 1 means the descriptors point the same way.
- *
- * On this model, two photos of one person can land around 0.25 to 0.41.
- * Different people landed around 0.12 to 0.16. The result is the percentage
- * shown on screen. 20% or more is successful.
+ * The same person landed around 0.50 to 0.56. A different person landed
+ * around 0.00 to 0.26. The result is the percentage shown on screen.
+ * 40% or more is successful.
  */
 
-export const MATCH_PERCENT = 20;
-export const DESCRIPTOR_LENGTH = 256;
+export const MATCH_PERCENT = 40;
+export const DESCRIPTOR_LENGTH = 512;
 
 export function faceSimilarity(left: number[], right: number[]): number | null {
   if (left.length !== DESCRIPTOR_LENGTH || left.length !== right.length) return null;

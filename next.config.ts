@@ -1,10 +1,15 @@
 import type { NextConfig } from "next";
 
+const exporting = process.env.WITNESS_EXPORT === "1";
+const basePath = process.env.WITNESS_BASE_PATH ?? "";
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  ...(exporting ? { output: "export" as const, trailingSlash: true } : {}),
+  ...(basePath ? { basePath } : {}),
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   allowedDevOrigins: ["127.0.0.1"],
-  cacheComponents: true,
-  partialPrefetching: true,
+  cacheComponents: !exporting,
+  partialPrefetching: !exporting,
   turbopack: {
     rules: {
       "*.css": {

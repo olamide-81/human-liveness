@@ -1,4 +1,5 @@
 import type { ImageFacing, Observation } from "@/lib/session";
+import { publicUrl } from "@/lib/public-url";
 
 const FRAME = 480;
 
@@ -28,7 +29,7 @@ type HumanModule = {
 
 const humanConfig = {
   backend: "webgl",
-  modelBasePath: "/models",
+  modelBasePath: publicUrl("/models"),
   debug: false,
   cacheModels: true,
   warmup: "face",
@@ -113,7 +114,7 @@ function importHuman(): Promise<HumanModule> {
     const script = document.createElement("script");
     script.type = "module";
     script.textContent = `
-      import("/vendor/human.esm.js").then((mod) => {
+      import("${publicUrl("/vendor/human.esm.js")}").then((mod) => {
         window.__witnessHuman = mod.default;
         window.dispatchEvent(new Event("${ready}"));
       }).catch((error) => {

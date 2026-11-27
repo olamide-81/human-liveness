@@ -1,25 +1,17 @@
-import { Suspense } from "react";
+"use client";
+
+import { useEffect, useState } from "react";
 import { WitnessWidget } from "@/components/witness-widget";
 
-export default function EmbedPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ reference?: string | string[] }>;
-}) {
-  return (
-    <Suspense fallback={<EmbedFallback />}>
-      <EmbedFrame searchParams={searchParams} />
-    </Suspense>
-  );
-}
+export default function EmbedPage() {
+  const [reference, setReference] = useState<string | null>(null);
 
-async function EmbedFrame({
-  searchParams,
-}: {
-  searchParams: Promise<{ reference?: string | string[] }>;
-}) {
-  const params = await searchParams;
-  const reference = typeof params.reference === "string" ? params.reference : "";
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get("reference");
+    setReference(value ?? "");
+  }, []);
+
+  if (reference === null) return <EmbedFallback />;
   return <WitnessWidget referenceId={reference} />;
 }
 

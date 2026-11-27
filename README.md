@@ -29,6 +29,6 @@ npm start
 5. Turn their head right
 6. Look straight and hold still
 
-The two camera scores need to be at least 50%. The face comparison uses [InsightFace](https://github.com/vladmandic/insightface). A face match of 20% or more is successful.
+The two camera scores need to be at least 50%. The face comparison uses [EdgeFace](https://github.com/otroshi/edgeface). A face match of 40% or more is successful.
 
-The camera models in `public/models` come from [Human](https://www.npmjs.com/package/@vladmandic/human) 3.3.6 (MIT). Face detection for the comparison comes from [face-api](https://github.com/vladmandic/face-api) (MIT). The descriptor model in `public/models/insightface` comes from [InsightFace for TFJS](https://github.com/vladmandic/insightface) (MIT).
+The camera models in `public/models` come from [Human](https://www.npmjs.com/package/@vladmandic/human) 3.3.6 (MIT). Face detection and landmarks come from [face-api](https://github.com/vladmandic/face-api) (MIT). The descriptor model in `public/models/edgeface` is EdgeFace-XS (BSD-3-Clause).

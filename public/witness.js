@@ -18,6 +18,7 @@
     var reference = this.opts.referenceId || "";
     var params = new URLSearchParams();
     if (reference) params.set("reference", reference);
+    var root = siteRoot();
 
     var overlay = document.createElement("div");
     overlay.setAttribute("data-witness-overlay", "");
@@ -26,7 +27,7 @@
     frame.setAttribute("data-witness-frame", "");
     frame.title = "Confirm you are a real person";
     frame.allow = "camera";
-    frame.src = "/embed?" + params.toString();
+    frame.src = root + "/embed/?" + params.toString();
 
     overlay.appendChild(frame);
     document.body.appendChild(overlay);
@@ -63,6 +64,16 @@
     }
     if (data.type === "close") this.close();
   };
+
+  function siteRoot() {
+    var scripts = document.getElementsByTagName("script");
+    for (var i = scripts.length - 1; i >= 0; i--) {
+      var src = scripts[i].getAttribute("src") || "";
+      var at = src.indexOf("/witness.js");
+      if (at !== -1) return src.slice(0, at);
+    }
+    return "";
+  }
 
   function ensureStyle() {
     if (document.getElementById("witness-style")) return;

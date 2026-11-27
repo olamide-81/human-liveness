@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { publicUrl } from "@/lib/public-url";
 import type { WitnessError, WitnessResult } from "@/lib/types";
 
 const REFERENCE_ID = "witness-test-001";
@@ -41,7 +42,7 @@ export function TestDesk() {
     );
     if (!script) {
       script = document.createElement("script");
-      script.src = "/witness.js";
+      script.src = publicUrl("/witness.js");
       script.async = true;
       script.dataset.witnessLoader = "true";
       script.onerror = () =>
