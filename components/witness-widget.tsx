@@ -56,8 +56,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const [idStatus, setIdStatus] = useState<IdStatus>("empty");
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
-  const [startNote, setStartNote] = useState("Allow the camera when your browser asks.");
-  const [startSlow, setStartSlow] = useState(false);
+  const [faceReady, setFaceReady] = useState(false);
   const [mode, setMode] = useState<CheckMode>("liveness");
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -76,6 +75,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const reportedRef = useRef(false);
   const attemptRef = useRef(0);
   const aliveRef = useRef(true);
+  const readyRef = useRef(false);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
 
@@ -113,10 +113,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     if (screen !== "live") return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    const human = humanRef.current;
-    if (!video || !canvas || !human) return;
+    if (!video || !canvas) return;
 
     let stopped = false;
+    let frame = 0;
 
     async function finishMatch(
       photo: string,
@@ -153,9 +153,20 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     }
 
     async function loop() {
-      while (!stopped && video && canvas && human) {
+      while (!stopped && video && canvas) {
         if (video.readyState < 2 || !drawSquareFrame(video, canvas)) {
           await wait(40);
+          continue;
+        }
+        const human = humanRef.current;
+        if (!readyRef.current || !human) {
+          await wait(40);
+          continue;
+        }
+        // The mesh has no skip of its own, so run a full check every other frame.
+        frame += 1;
+        if (frame % 2 === 0) {
+          await wait(32);
           continue;
         }
         try {
@@ -219,12 +230,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     const current = () => aliveRef.current && attemptRef.current === attempt;
     setFaceMatch(undefined);
     setError("");
-    setStartSlow(false);
-    setStartNote("Allow the camera when your browser asks.");
+    readyRef.current = false;
+    humanRef.current = null;
+    setFaceReady(false);
     setScreen("starting");
-    const slowTimer = window.setTimeout(() => {
-      if (current()) setStartSlow(true);
-    }, 8000);
     try {
       if (!referenceRef.current) {
         referenceRef.current = `witness-${crypto.randomUUID()}`;
@@ -234,33 +243,30 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         stopStream(stream);
         return;
       }
-      setStartNote("Loading the face check. The first open can take a moment.");
-      const human = await withTimeout(
-        loadHuman(),
-        45000,
-        "The face check took too long to load. Check your connection and try again.",
-      );
-      if (!current()) {
-        stopStream(stream);
-        return;
-      }
       const video = videoRef.current;
       if (!video) throw new Error("The camera view is missing.");
       streamRef.current = stream;
-      humanRef.current = human;
       video.muted = true;
       video.defaultMuted = true;
       video.playsInline = true;
       video.srcObject = stream;
       await withTimeout(video.play(), 8000, "The camera picture didn't start.");
       if (!current()) return;
+      setScreen("live");
+      const human = await loadHuman();
+      if (!current()) {
+        stopStream(stream);
+        return;
+      }
       const fresh = createSession(performance.now());
       sessionRef.current = fresh;
       setSession(fresh);
       setSelfie("");
       reportedRef.current = false;
       lastBoxRef.current = undefined;
-      setScreen("live");
+      humanRef.current = human;
+      readyRef.current = true;
+      setFaceReady(true);
     } catch (caught) {
       stopStream(streamRef.current);
       streamRef.current = null;
@@ -284,9 +290,6 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         );
         setScreen("model-error");
       }
-    } finally {
-      window.clearTimeout(slowTimer);
-      if (current()) setStartSlow(false);
     }
   }
 
@@ -307,6 +310,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     setSession(fresh);
     setSelfie("");
     reportedRef.current = false;
+    readyRef.current = true;
+    setFaceReady(true);
     setScreen("live");
   }
 
@@ -419,9 +424,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         {screen === "starting" && (
           <StatusBlock
             title="Getting ready…"
-            body={startNote}
-            action={startSlow ? "Try again" : undefined}
-            onAction={startSlow ? () => void begin() : undefined}
+            body="Allow the camera when your browser asks."
           />
         )}
         {screen === "matching" && (
@@ -433,9 +436,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         {screen === "live" && (
           <LiveStage
             canvasRef={canvasRef}
-            hint={hint}
-            progress={progress}
+            hint={faceReady ? hint : "Starting the face check…"}
+            progress={faceReady ? progress : 0}
             activeStep={activeStep}
+            showSteps={faceReady}
           />
         )}
         {screen === "passed" && (
@@ -648,11 +652,13 @@ function LiveStage({
   hint,
   progress,
   activeStep,
+  showSteps,
 }: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   hint: string;
   progress: number;
   activeStep: SessionState["step"];
+  showSteps: boolean;
 }) {
   const turn = 289;
   const dash = Math.max(0, Math.min(1, progress)) * turn;
@@ -701,27 +707,29 @@ function LiveStage({
       >
         {hint}
       </h1>
-      <ol className="mt-6 flex items-center gap-4 text-xs tracking-wide uppercase">
-        {STEPS.map((step, index) => {
-          const done = STEPS.indexOf(activeStep) > index;
-          const current = step === activeStep;
-          return (
-            <li
-              key={step}
-              className={
-                current
-                  ? "font-semibold text-foreground"
-                  : done
-                    ? "text-[#1f6a45]"
-                    : "text-muted-foreground"
-              }
-              aria-current={current ? "step" : undefined}
-            >
-              {STEP_LABEL[step]}
-            </li>
-          );
-        })}
-      </ol>
+      {showSteps && (
+        <ol className="mt-6 flex items-center gap-4 text-xs tracking-wide uppercase">
+          {STEPS.map((step, index) => {
+            const done = STEPS.indexOf(activeStep) > index;
+            const current = step === activeStep;
+            return (
+              <li
+                key={step}
+                className={
+                  current
+                    ? "font-semibold text-foreground"
+                    : done
+                      ? "text-[#1f6a45]"
+                      : "text-muted-foreground"
+                }
+                aria-current={current ? "step" : undefined}
+              >
+                {STEP_LABEL[step]}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }
