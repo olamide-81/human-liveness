@@ -56,6 +56,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const [idStatus, setIdStatus] = useState<IdStatus>("empty");
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
+  const [startNote, setStartNote] = useState("Allow the camera when your browser asks.");
+  const [startSlow, setStartSlow] = useState(false);
   const [mode, setMode] = useState<CheckMode>("liveness");
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -72,7 +74,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const idRequestRef = useRef(0);
   const modeRef = useRef<CheckMode>("liveness");
   const reportedRef = useRef(false);
-  const startingRef = useRef(false);
+  const attemptRef = useRef(0);
   const aliveRef = useRef(true);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
@@ -89,6 +91,9 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     aliveRef.current = true;
     publish({ type: "ready" });
     primaryRef.current?.focus();
+    void loadHuman().catch(() => {
+      /* The camera step shows this if the check still cannot load. */
+    });
     return () => {
       aliveRef.current = false;
       stopStream(streamRef.current);
@@ -205,31 +210,37 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   }, [screen]);
 
   async function begin() {
-    if (startingRef.current || referenceTooShort) return;
+    if (referenceTooShort) return;
     if (modeRef.current === "match" && !idEmbeddingRef.current) {
       setScreen("id");
       return;
     }
-    startingRef.current = true;
+    const attempt = ++attemptRef.current;
+    const current = () => aliveRef.current && attemptRef.current === attempt;
     setFaceMatch(undefined);
     setError("");
+    setStartSlow(false);
+    setStartNote("Allow the camera when your browser asks.");
     setScreen("starting");
+    const slowTimer = window.setTimeout(() => {
+      if (current()) setStartSlow(true);
+    }, 8000);
     try {
       if (!referenceRef.current) {
         referenceRef.current = `witness-${crypto.randomUUID()}`;
       }
-      const [stream, human] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: "user",
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
-        }),
+      const stream = await openCamera();
+      if (!current()) {
+        stopStream(stream);
+        return;
+      }
+      setStartNote("Loading the face check. The first open can take a moment.");
+      const human = await withTimeout(
         loadHuman(),
-      ]);
-      if (!aliveRef.current) {
+        45000,
+        "The face check took too long to load. Check your connection and try again.",
+      );
+      if (!current()) {
         stopStream(stream);
         return;
       }
@@ -237,8 +248,12 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
       if (!video) throw new Error("The camera view is missing.");
       streamRef.current = stream;
       humanRef.current = human;
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
       video.srcObject = stream;
-      await video.play();
+      await withTimeout(video.play(), 8000, "The camera picture didn't start.");
+      if (!current()) return;
       const fresh = createSession(performance.now());
       sessionRef.current = fresh;
       setSession(fresh);
@@ -249,13 +264,17 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     } catch (caught) {
       stopStream(streamRef.current);
       streamRef.current = null;
-      if (!aliveRef.current) return;
+      if (!current()) return;
       const name = caught instanceof DOMException ? caught.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") {
-        setError("Camera access was blocked.");
-        setScreen("camera-error");
-      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
-        setError("No camera was found on this device.");
+      if (
+        name === "NotAllowedError" ||
+        name === "SecurityError" ||
+        name === "NotFoundError" ||
+        name === "OverconstrainedError" ||
+        name === "NotSupportedError" ||
+        name === "AbortError"
+      ) {
+        setError(cameraErrorText(name));
         setScreen("camera-error");
       } else {
         setError(
@@ -266,7 +285,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         setScreen("model-error");
       }
     } finally {
-      startingRef.current = false;
+      window.clearTimeout(slowTimer);
+      if (current()) setStartSlow(false);
     }
   }
 
@@ -377,7 +397,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
       <video
         ref={videoRef}
-        className="pointer-events-none absolute h-px w-px opacity-0"
+        className="pointer-events-none fixed top-0 -left-[1200px] h-[480px] w-[480px]"
         playsInline
         muted
         autoPlay
@@ -396,7 +416,14 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             onStart={() => void begin()}
           />
         )}
-        {screen === "starting" && <StatusBlock title="Getting ready…" body="Allow the camera when the browser asks. This takes a few seconds the first time." />}
+        {screen === "starting" && (
+          <StatusBlock
+            title="Getting ready…"
+            body={startNote}
+            action={startSlow ? "Try again" : undefined}
+            onAction={startSlow ? () => void begin() : undefined}
+          />
+        )}
         {screen === "matching" && (
           <StatusBlock
             title="Comparing the faces…"
@@ -458,7 +485,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             title="We can't use the camera"
             body={
               error ||
-              "Allow camera access in the browser, then try again."
+              "Allow the camera in your browser, then try again. On a phone, open this page in Safari or Chrome."
             }
             action="Try again"
             onAction={() => void begin()}
@@ -856,6 +883,53 @@ function sectionLabel(screen: Screen): string {
   if (screen === "id") return "ID photo";
   if (screen === "passed" || screen === "unmatched" || screen === "failed") return "Result";
   return "Camera";
+}
+
+function openCamera(): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return Promise.reject(
+      new DOMException("This browser can't use the camera.", "NotSupportedError"),
+    );
+  }
+  return withTimeout(
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } }),
+    20000,
+    "The camera didn't respond. Allow the camera, then try again. On a phone, open this page in Safari or Chrome.",
+  ).catch((error: unknown) => {
+    const name = error instanceof DOMException ? error.name : "";
+    if (name !== "OverconstrainedError" && name !== "NotFoundError") throw error;
+    return withTimeout(
+      navigator.mediaDevices.getUserMedia({ audio: false, video: true }),
+      15000,
+      "The camera didn't respond. Allow the camera, then try again.",
+    );
+  });
+}
+
+function cameraErrorText(name: string): string {
+  if (name === "NotAllowedError" || name === "SecurityError" || name === "AbortError") {
+    return "Camera access was blocked. Allow the camera, then try again. On a phone, open this page in Safari or Chrome.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "No camera was found on this device.";
+  }
+  return "This browser can't open the camera. Open the page in Safari or Chrome.";
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function percent(value: number | null): string {

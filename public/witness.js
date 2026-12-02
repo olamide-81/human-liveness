@@ -13,12 +13,18 @@
   Witness.prototype.open = function () {
     if (this.overlay) return;
     this.closed = false;
-    ensureStyle();
 
     var reference = this.opts.referenceId || "";
     var params = new URLSearchParams();
     if (reference) params.set("reference", reference);
     var root = siteRoot();
+    var narrow = window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+    if (narrow) {
+      window.location.assign(root + "/embed/?" + params.toString());
+      return;
+    }
+
+    ensureStyle();
 
     var overlay = document.createElement("div");
     overlay.setAttribute("data-witness-overlay", "");
@@ -27,6 +33,7 @@
     frame.setAttribute("data-witness-frame", "");
     frame.title = "Confirm you are a real person";
     frame.allow = "camera";
+    frame.setAttribute("allowfullscreen", "");
     frame.src = root + "/embed/?" + params.toString();
 
     overlay.appendChild(frame);
