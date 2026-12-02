@@ -86,30 +86,23 @@ export function TestDesk() {
           Try it
         </p>
         <h1 className="mt-3 font-heading text-4xl leading-[1.1] tracking-tight">
-          Test a live face against an ID photo.
+          Check that a live person is at the camera.
         </h1>
         <p className="mt-4 text-base leading-7 text-muted-foreground">
-          Add a photo of an ID, then do a short camera check. Both stay in
-          this browser, and you can close it at any time.
+          The check stays in this browser. You can close it at any time.
         </p>
 
         <section className="mt-8 rounded-[28px] border border-border bg-card p-5">
           <p className="font-heading text-2xl tracking-tight">Face check</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {result
-              ? "Last check matched the ID."
-              : "ID photo, then the camera."}
+            {result ? "Last check passed." : "Liveness only, for now."}
           </p>
           <Button
             className="mt-6 h-12 w-full text-base"
             disabled={!ready}
             onClick={openCheck}
           >
-            {ready
-              ? result
-                ? "Check again"
-                : "Verify with ID"
-              : "Loading the check…"}
+            {ready ? (result ? "Check again" : "Start check") : "Loading the check…"}
           </Button>
           {error && (
             <p className="mt-3 text-sm text-[#8d3a32]" role="alert">
@@ -122,8 +115,7 @@ export function TestDesk() {
 
         <p className="mt-8 text-sm leading-6 text-muted-foreground">
           A still photo held up to the camera should not pass. A video of a
-          face, played on another phone, can still get through. The face on the
-          ID has to match the person at the camera.
+          face, played on another phone, can still get through.
         </p>
       </main>
     </div>
@@ -142,12 +134,14 @@ function Confirmation({ result }: { result: WitnessResult }) {
             alt="Photo from the camera"
             className="size-16 rounded-full object-cover"
           />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={result.idPortraitDataUrl}
-            alt="Face from the ID"
-            className="size-16 rounded-2xl object-cover"
-          />
+          {result.idPortraitDataUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={result.idPortraitDataUrl}
+              alt="Face from the ID"
+              className="size-16 rounded-2xl object-cover"
+            />
+          )}
         </div>
         <div>
           <p className="font-heading text-xl tracking-tight">Successful</p>
@@ -159,7 +153,9 @@ function Confirmation({ result }: { result: WitnessResult }) {
       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
         <Score label="Looks like a real face" value={result.checks.looksReal} />
         <Score label="Looks like a live camera" value={result.checks.looksLive} />
-        <Score label="Face match" value={result.checks.faceMatch} />
+        {result.checks.faceMatch != null && (
+          <Score label="Face match" value={result.checks.faceMatch} />
+        )}
       </dl>
     </section>
   );

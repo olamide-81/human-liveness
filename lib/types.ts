@@ -10,18 +10,18 @@ export type WitnessResult = {
   status: "passed";
   completedAt: string;
   selfieDataUrl: string;
-  /** Crop of the face found on the uploaded ID. */
-  idPortraitDataUrl: string;
+  /** Crop of the face found on the uploaded ID. Absent on a liveness-only check. */
+  idPortraitDataUrl?: string;
   checks: {
     singleFace: true;
     centered: true;
     blinked: true;
     turnedLeft: true;
     turnedRight: true;
-    /** The live face and the ID face cleared the match line. */
-    samePerson: true;
+    /** Present when the live face and the ID face cleared the match line. */
+    samePerson?: true;
     /** Cosine similarity of the two EdgeFace descriptors. 40% or more, as shown, is a match. */
-    faceMatch: number;
+    faceMatch?: number;
   } & WitnessScores;
 };
 

@@ -36,6 +36,8 @@ type Screen =
   | "camera-error"
   | "model-error";
 
+type CheckMode = "liveness" | "match";
+
 type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unclear" | "unreadable" | "too-big";
 
 const MIN_REFERENCE = 10;
@@ -54,6 +56,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const [idStatus, setIdStatus] = useState<IdStatus>("empty");
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
+  const [mode, setMode] = useState<CheckMode>("liveness");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -67,6 +70,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const idEmbeddingRef = useRef<number[] | null>(null);
   const idPortraitRef = useRef("");
   const idRequestRef = useRef(0);
+  const modeRef = useRef<CheckMode>("liveness");
   const reportedRef = useRef(false);
   const startingRef = useRef(false);
   const aliveRef = useRef(true);
@@ -85,9 +89,6 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     aliveRef.current = true;
     publish({ type: "ready" });
     primaryRef.current?.focus();
-    void loadRecognizer().catch(() => {
-      /* The ID step reports a load failure when the person adds a photo. */
-    });
     return () => {
       aliveRef.current = false;
       stopStream(streamRef.current);
@@ -170,6 +171,14 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             stopStream(streamRef.current);
             streamRef.current = null;
             stopped = true;
+            if (modeRef.current === "liveness") {
+              if (!reportedRef.current) {
+                reportedRef.current = true;
+                publishLiveness(referenceRef.current, photo, next);
+              }
+              setScreen("passed");
+              return;
+            }
             setScreen("matching");
             void finishMatch(photo, stills?.matchCanvas ?? null, next);
             return;
@@ -197,7 +206,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
   async function begin() {
     if (startingRef.current || referenceTooShort) return;
-    if (!idEmbeddingRef.current) {
+    if (modeRef.current === "match" && !idEmbeddingRef.current) {
       setScreen("id");
       return;
     }
@@ -259,6 +268,12 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     } finally {
       startingRef.current = false;
     }
+  }
+
+  function startLiveness() {
+    modeRef.current = "liveness";
+    setMode("liveness");
+    void begin();
   }
 
   function retry() {
@@ -370,7 +385,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-6">
         {screen === "intro" && (
-          <Intro onStart={() => setScreen("id")} buttonRef={primaryRef} />
+          <Intro onLiveness={startLiveness} buttonRef={primaryRef} />
         )}
         {screen === "bad-reference" && <BadReference />}
         {screen === "id" && (
@@ -400,11 +415,11 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
           <Outcome
             tone="pass"
             title="Successful"
-            body={faceMatchLine(faceMatch, true)}
+            body={mode === "liveness" ? "The live check passed." : faceMatchLine(faceMatch, true)}
             selfie={selfie}
             idPortrait={idPortrait}
             scores={session.phase.kind === "passed" ? session.phase.scores : null}
-            faceMatch={faceMatch}
+            faceMatch={mode === "liveness" ? undefined : faceMatch}
             action="Done"
             onAction={leave}
             secondary="Check again"
@@ -434,8 +449,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             scores={session.phase.scores}
             action="Try the camera again"
             onAction={retry}
-            secondary="Use a different ID"
-            onSecondary={replaceId}
+            secondary={mode === "match" ? "Use a different ID" : undefined}
+            onSecondary={mode === "match" ? replaceId : undefined}
           />
         )}
         {screen === "camera-error" && (
@@ -463,45 +478,47 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 }
 
 function Intro({
-  onStart,
+  onLiveness,
   buttonRef,
 }: {
-  onStart: () => void;
+  onLiveness: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
   return (
-    <div className="flex flex-1 flex-col">
-      <div className="flex flex-1 flex-col justify-center">
-        <h1 className="font-heading text-[2rem] leading-[1.15] tracking-tight">
-          Confirm it&apos;s you
-        </h1>
-        <p className="mt-3 max-w-sm text-[15px] leading-6 text-muted-foreground">
-          Add a photo of your ID, then look at the camera. Blink and turn your
-          head. The live face has to match the ID. A photo held up to the
-          camera will not pass.
-        </p>
-        <ol className="mt-8 space-y-3 text-sm">
-          {[
-            "Sit somewhere bright",
-            "Take off sunglasses",
-            "Only you should be in the picture",
-          ].map((tip, index) => (
-            <li key={tip} className="flex items-center gap-3">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-secondary font-medium text-secondary-foreground">
-                {index + 1}
-              </span>
-              {tip}
-            </li>
-          ))}
-        </ol>
+    <div className="flex flex-1 flex-col justify-center">
+      <h1 className="font-heading text-[2rem] leading-[1.15] tracking-tight">
+        What should we check?
+      </h1>
+      <p className="mt-3 max-w-sm text-[15px] leading-6 text-muted-foreground">
+        Choose a check. Face match is turned off for now.
+      </p>
+      <div className="mt-8 flex flex-col gap-3">
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={onLiveness}
+          className="rounded-2xl border border-border bg-card px-4 py-4 text-left transition-colors hover:bg-secondary"
+        >
+          <span className="font-heading text-xl tracking-tight">Liveness</span>
+          <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+            Look at the camera, blink, and turn your head.
+          </span>
+        </button>
+        <div
+          aria-disabled="true"
+          className="rounded-2xl border border-border px-4 py-4 text-left opacity-45"
+        >
+          <span className="flex items-center justify-between gap-3">
+            <span className="font-heading text-xl tracking-tight">Liveness + face match</span>
+            <span className="text-[11px] tracking-wide text-muted-foreground uppercase">
+              Unavailable
+            </span>
+          </span>
+          <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+            Also compare the live face with a photo of an ID.
+          </span>
+        </div>
       </div>
-      <Button
-        ref={buttonRef}
-        className="h-12 w-full text-base"
-        onClick={onStart}
-      >
-        Add an ID photo
-      </Button>
     </div>
   );
 }
@@ -835,7 +852,8 @@ function StatusBlock({
 }
 
 function sectionLabel(screen: Screen): string {
-  if (screen === "intro" || screen === "id" || screen === "bad-reference") return "ID photo";
+  if (screen === "intro" || screen === "bad-reference") return "Choose";
+  if (screen === "id") return "ID photo";
   if (screen === "passed" || screen === "unmatched" || screen === "failed") return "Result";
   return "Camera";
 }
@@ -858,6 +876,28 @@ function publish(message: Record<string, unknown> & { type: string }) {
     { source: WITNESS_SOURCE, ...message },
     window.location.origin,
   );
+}
+
+function publishLiveness(referenceId: string, photo: string, next: SessionState) {
+  if (next.phase.kind !== "passed") return;
+  const scores = next.phase.scores;
+  if (scores.looksReal == null || scores.looksLive == null) return;
+  const result: WitnessResult = {
+    referenceId,
+    status: "passed",
+    completedAt: new Date().toISOString(),
+    selfieDataUrl: photo,
+    checks: {
+      singleFace: true,
+      centered: true,
+      blinked: true,
+      turnedLeft: true,
+      turnedRight: true,
+      looksReal: scores.looksReal,
+      looksLive: scores.looksLive,
+    },
+  };
+  publish({ type: "success", result });
 }
 
 function publishPass(
