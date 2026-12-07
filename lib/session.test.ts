@@ -63,7 +63,7 @@ test("looking away resets the center timer", () => {
   const started = reduceSession(createSession(0), obs({ at: 0 }));
   const away = reduceSession(
     started,
-    obs({ at: 400, imageFacing: "left" }),
+    obs({ at: 400, imageFacing: "right" }),
   );
   const back = reduceSession(away, obs({ at: 500 }));
   assert.equal(back.step, "center");
@@ -80,21 +80,21 @@ test("a blink counts only after the eyes open again", () => {
   assert.equal(state.step, "left");
 });
 
-test("the on-screen left turn is the opposite of the raw camera image", () => {
+test("a left turn is a face facing left", () => {
   let state = run(0, [obs({ at: 0 }), obs({ at: 800 })]);
   state = reduceSession(state, obs({ at: 900, blinkLeft: true }));
   state = reduceSession(state, obs({ at: 1_100 }));
   assert.equal(state.step, "left");
 
   const wrongWay = runFrom(state, [
-    obs({ at: 1_100, imageFacing: "left" }),
-    obs({ at: 2_000, imageFacing: "left" }),
+    obs({ at: 1_100, imageFacing: "right" }),
+    obs({ at: 2_000, imageFacing: "right" }),
   ]);
   assert.equal(wrongWay.step, "left");
 
   const rightWay = runFrom(state, [
-    obs({ at: 1_100, imageFacing: "right" }),
-    obs({ at: 1_700, imageFacing: "right" }),
+    obs({ at: 1_100, imageFacing: "left" }),
+    obs({ at: 1_700, imageFacing: "left" }),
   ]);
   assert.equal(rightWay.step, "right");
 });
@@ -136,10 +136,10 @@ test("a different face on the last step fails", () => {
   assert.equal(state.faceMark, mark);
   state = reduceSession(state, obs({ at: 900, blinkRight: true, mark }));
   state = reduceSession(state, obs({ at: 1_100, mark }));
-  state = reduceSession(state, obs({ at: 1_100, imageFacing: "right", mark }));
-  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right", mark }));
+  state = reduceSession(state, obs({ at: 1_100, imageFacing: "left", mark }));
   state = reduceSession(state, obs({ at: 1_700, imageFacing: "left", mark }));
-  state = reduceSession(state, obs({ at: 2_300, imageFacing: "left", mark }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right", mark }));
+  state = reduceSession(state, obs({ at: 2_300, imageFacing: "right", mark }));
   state = reduceSession(state, obs({ at: 2_300, real: 0.9, live: 0.9, mark: swapped }));
   assert.equal(state.phase.kind, "failed");
   if (state.phase.kind !== "failed") return;
@@ -150,10 +150,10 @@ test("a photo swapped in at the end fails even when earlier scores were strong",
   let state = run(0, [obs({ at: 0 }), obs({ at: 800 })]);
   state = reduceSession(state, obs({ at: 900, blinkRight: true }));
   state = reduceSession(state, obs({ at: 1_100 }));
-  state = reduceSession(state, obs({ at: 1_100, imageFacing: "right" }));
-  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right" }));
+  state = reduceSession(state, obs({ at: 1_100, imageFacing: "left" }));
   state = reduceSession(state, obs({ at: 1_700, imageFacing: "left" }));
-  state = reduceSession(state, obs({ at: 2_300, imageFacing: "left" }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right" }));
+  state = reduceSession(state, obs({ at: 2_300, imageFacing: "right" }));
   state = reduceSession(state, obs({ at: 2_300, real: 0.9, live: 0.9 }));
   state = reduceSession(state, obs({ at: 3_800, real: 0.1, live: 0.9 }));
   assert.equal(state.phase.kind, "failed");
@@ -189,14 +189,14 @@ function happyPath(real: number, live: number): SessionState {
   state = reduceSession(state, obs({ at: 1_100 }));
   state = reduceSession(
     state,
-    obs({ at: 1_100, imageFacing: "right" }),
+    obs({ at: 1_100, imageFacing: "left" }),
   );
   state = reduceSession(
     state,
-    obs({ at: 1_700, imageFacing: "right" }),
+    obs({ at: 1_700, imageFacing: "left" }),
   );
-  state = reduceSession(state, obs({ at: 1_700, imageFacing: "left" }));
-  state = reduceSession(state, obs({ at: 2_300, imageFacing: "left" }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right" }));
+  state = reduceSession(state, obs({ at: 2_300, imageFacing: "right" }));
   state = reduceSession(state, obs({ at: 2_300, real, live }));
   state = reduceSession(state, obs({ at: 3_800, real, live }));
   return state;

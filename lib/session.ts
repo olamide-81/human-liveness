@@ -1,9 +1,9 @@
 /**
  * The face-check steps, with no camera code in this file so it can be tested on its own.
  *
- * The preview is mirrored, like a bathroom mirror. Human reports "left" and "right"
- * on the raw camera image, which is the opposite of what the person sees.
- * A turn toward the left of the screen is image-facing "right".
+ * "Left" and "right" match the direction Human reports for the face. The on-screen
+ * preview is mirrored, and flipping the direction here makes the left step wait
+ * for a right turn.
  */
 
 export const STEPS = ["center", "blink", "left", "right", "hold"] as const;
@@ -132,8 +132,6 @@ export function createSession(now: number): SessionState {
 }
 
 export function userFacing(imageFacing: ImageFacing): ImageFacing {
-  if (imageFacing === "left") return "right";
-  if (imageFacing === "right") return "left";
   return imageFacing;
 }
 
