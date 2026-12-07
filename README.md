@@ -2,7 +2,8 @@
 
 A face check you can open and test. A person adds a photo of an ID, then looks at the camera, blinks, and turns their head. The page compares the live face with the face on the ID and shows both photos and three scores. Nothing is sent to a server.
 
-It is good at stopping a still photo. A video of a face, played on another phone, can still get through.
+It is good at stopping a still photo. A video of a face, played on another phone, can still get through. Still needs improvement
+
 
 ## Run it on your machine
 
