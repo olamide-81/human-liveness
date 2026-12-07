@@ -56,7 +56,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [faceReady, setFaceReady] = useState(false);
-  const mode: CheckMode = "liveness";
+  const mode = "liveness" as CheckMode;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
