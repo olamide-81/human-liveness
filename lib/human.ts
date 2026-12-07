@@ -1,7 +1,8 @@
 import type { ImageFacing, Observation } from "@/lib/session";
 import { publicUrl } from "@/lib/public-url";
 
-const FRAME = 480;
+/** Square sent to the face models. BlazeFace reads 256, so a larger frame is wasted work. */
+const FRAME = 256;
 
 type Box = [number, number, number, number];
 
@@ -32,10 +33,10 @@ const humanConfig = {
   modelBasePath: publicUrl("/models"),
   debug: false,
   cacheModels: true,
-  warmup: "face",
+  warmup: "none",
   // Human only skips a model when this is on and both skip limits say to wait.
   skipAllowed: true,
-  filter: { enabled: true, equalization: false, flip: false },
+  filter: { enabled: false, flip: false, autoBrightness: false },
   gesture: { enabled: true },
   face: {
     enabled: true,
@@ -46,7 +47,6 @@ const humanConfig = {
       skipFrames: 0,
       skipTime: 0,
     },
-    // Blink and head turn come from this mesh. The live loop runs it every other frame.
     mesh: { enabled: true },
     iris: { enabled: false },
     emotion: { enabled: false },
@@ -75,7 +75,6 @@ export function loadHuman(): Promise<HumanInstance> {
       .then(async (mod) => {
         const human = new mod.default(humanConfig);
         await human.load();
-        await human.warmup();
         return human;
       })
       .catch((error: unknown) => {

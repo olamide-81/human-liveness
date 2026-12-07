@@ -116,7 +116,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     if (!video || !canvas) return;
 
     let stopped = false;
-    let frame = 0;
+    let shown = "";
 
     async function finishMatch(
       photo: string,
@@ -154,19 +154,18 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
 
     async function loop() {
       while (!stopped && video && canvas) {
-        if (video.readyState < 2 || !drawSquareFrame(video, canvas)) {
-          await wait(40);
+        if (video.readyState < 2) {
+          await wait(50);
           continue;
         }
         const human = humanRef.current;
         if (!readyRef.current || !human) {
-          await wait(40);
+          await wait(50);
           continue;
         }
-        // The mesh has no skip of its own, so run a full check every other frame.
-        frame += 1;
-        if (frame % 2 === 0) {
-          await wait(32);
+        const started = performance.now();
+        if (!drawSquareFrame(video, canvas)) {
+          await wait(50);
           continue;
         }
         try {
@@ -179,7 +178,11 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             observe(result, frameBrightness(canvas), performance.now()),
           );
           sessionRef.current = next;
-          setSession(next);
+          const view = sessionView(next);
+          if (view !== shown) {
+            shown = view;
+            setSession(next);
+          }
           if (next.phase.kind === "passed") {
             const stills = captureStills(video, lastBoxRef.current);
             const photo = stills?.displayUrl ?? "";
@@ -211,6 +214,8 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
           setScreen("model-error");
           stopped = true;
         }
+        const spare = 80 - (performance.now() - started);
+        if (spare > 0) await wait(spare);
       }
     }
 
@@ -400,12 +405,10 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
         </Button>
       </header>
 
-      <video
-        ref={videoRef}
-        className="pointer-events-none fixed top-0 -left-[1200px] h-[480px] w-[480px]"
-        playsInline
-        muted
-        autoPlay
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none fixed top-0 -left-[1200px] h-px w-px"
+        aria-hidden
       />
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-6">
@@ -433,15 +436,14 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             body="Checking the person at the camera against the face on the ID."
           />
         )}
-        {screen === "live" && (
-          <LiveStage
-            canvasRef={canvasRef}
-            hint={faceReady ? hint : "Starting the face check…"}
-            progress={faceReady ? progress : 0}
-            activeStep={activeStep}
-            showSteps={faceReady}
-          />
-        )}
+        <LiveStage
+          videoRef={videoRef}
+          visible={screen === "live"}
+          hint={faceReady ? hint : "Starting the face check…"}
+          progress={faceReady ? progress : 0}
+          activeStep={activeStep}
+          showSteps={faceReady}
+        />
         {screen === "passed" && (
           <Outcome
             tone="pass"
@@ -648,13 +650,15 @@ function BadReference() {
 }
 
 function LiveStage({
-  canvasRef,
+  videoRef,
+  visible,
   hint,
   progress,
   activeStep,
   showSteps,
 }: {
-  canvasRef: RefObject<HTMLCanvasElement | null>;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  visible: boolean;
   hint: string;
   progress: number;
   activeStep: SessionState["step"];
@@ -663,51 +667,63 @@ function LiveStage({
   const turn = 289;
   const dash = Math.max(0, Math.min(1, progress)) * turn;
   return (
-    <div className="flex flex-1 flex-col items-center justify-center">
+    <div
+      className={
+        visible
+          ? "flex min-h-0 flex-1 flex-col items-center justify-center"
+          : "pointer-events-none fixed top-0 -left-[1200px] h-[320px] w-[320px]"
+      }
+    >
       <div className="relative aspect-square w-[min(78%,280px)]">
         <div className="absolute inset-[7%] overflow-hidden rounded-full bg-[#141816]">
-          <canvas
-            ref={canvasRef}
+          <video
+            ref={videoRef}
             className="h-full w-full -scale-x-100 object-cover"
-            aria-hidden
+            playsInline
+            muted
+            autoPlay
           />
         </div>
-        <svg
-          className="pointer-events-none absolute inset-0 text-[#1f6a45]"
-          viewBox="0 0 100 100"
-          aria-hidden
-        >
-          <circle
-            cx="50"
-            cy="50"
-            r="46"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.18"
-            strokeWidth="2"
-          />
-          {dash > 2 && (
+        {visible && (
+          <svg
+            className="pointer-events-none absolute inset-0 text-[#1f6a45]"
+            viewBox="0 0 100 100"
+            aria-hidden
+          >
             <circle
               cx="50"
               cy="50"
               r="46"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeDasharray={`${dash} ${turn}`}
-              transform="rotate(-90 50 50)"
+              strokeOpacity="0.18"
+              strokeWidth="2"
             />
-          )}
-        </svg>
+            {dash > 2 && (
+              <circle
+                cx="50"
+                cy="50"
+                r="46"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeDasharray={`${dash} ${turn}`}
+                transform="rotate(-90 50 50)"
+              />
+            )}
+          </svg>
+        )}
       </div>
-      <h1
-        className="mt-8 text-center font-heading text-[1.7rem] leading-tight tracking-tight"
-        aria-live="polite"
-      >
-        {hint}
-      </h1>
-      {showSteps && (
+      {visible && (
+        <h1
+          className="mt-8 text-center font-heading text-[1.7rem] leading-tight tracking-tight"
+          aria-live="polite"
+        >
+          {hint}
+        </h1>
+      )}
+      {visible && showSteps && (
         <ol className="mt-6 flex items-center gap-4 text-xs tracking-wide uppercase">
           {STEPS.map((step, index) => {
             const done = STEPS.indexOf(activeStep) > index;
@@ -893,17 +909,39 @@ function sectionLabel(screen: Screen): string {
   return "Camera";
 }
 
+function sessionView(state: SessionState): string {
+  if (state.phase.kind !== "running") return state.phase.kind;
+  return `${state.step}|${state.phase.hint}|${Math.round(state.phase.progress * 25)}`;
+}
+
 function openCamera(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     return Promise.reject(
       new DOMException("This browser can't use the camera.", "NotSupportedError"),
     );
   }
+  const small = {
+    audio: false,
+    video: {
+      facingMode: "user",
+      width: { ideal: 640, max: 640 },
+      height: { ideal: 480, max: 480 },
+      frameRate: { ideal: 24 },
+    },
+  };
   return withTimeout(
-    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } }),
+    navigator.mediaDevices.getUserMedia(small),
     20000,
     "The camera didn't respond. Allow the camera, then try again. On a phone, open this page in Safari or Chrome.",
   ).catch((error: unknown) => {
+    const name = error instanceof DOMException ? error.name : "";
+    if (name !== "OverconstrainedError" && name !== "NotFoundError") throw error;
+    return withTimeout(
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } }),
+      15000,
+      "The camera didn't respond. Allow the camera, then try again. On a phone, open this page in Safari or Chrome.",
+    );
+  }).catch((error: unknown) => {
     const name = error instanceof DOMException ? error.name : "";
     if (name !== "OverconstrainedError" && name !== "NotFoundError") throw error;
     return withTimeout(
