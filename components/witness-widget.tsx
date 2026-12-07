@@ -24,7 +24,6 @@ import {
 import { WITNESS_SOURCE, type WitnessResult } from "@/lib/types";
 
 type Screen =
-  | "intro"
   | "bad-reference"
   | "id"
   | "starting"
@@ -48,7 +47,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const referenceTooShort =
     givenReference.length > 0 && givenReference.length < MIN_REFERENCE;
   const [screen, setScreen] = useState<Screen>(
-    referenceTooShort ? "bad-reference" : "intro",
+    referenceTooShort ? "bad-reference" : "starting",
   );
   const [session, setSession] = useState<SessionState>(() => createSession(0));
   const [selfie, setSelfie] = useState("");
@@ -57,7 +56,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [faceReady, setFaceReady] = useState(false);
-  const [mode, setMode] = useState<CheckMode>("liveness");
+  const mode: CheckMode = "liveness";
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -73,10 +72,11 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const idRequestRef = useRef(0);
   const modeRef = useRef<CheckMode>("liveness");
   const reportedRef = useRef(false);
+  const livePortraitRef = useRef<{ displayUrl: string; matchCanvas: HTMLCanvasElement } | null>(null);
   const attemptRef = useRef(0);
   const aliveRef = useRef(true);
   const readyRef = useRef(false);
-  const primaryRef = useRef<HTMLButtonElement>(null);
+  const openedRef = useRef(false);
   const router = useRouter();
 
   const leave = useCallback(() => {
@@ -90,10 +90,14 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   useEffect(() => {
     aliveRef.current = true;
     publish({ type: "ready" });
-    primaryRef.current?.focus();
     void loadHuman().catch(() => {
       /* The camera step shows this if the check still cannot load. */
     });
+    if (!referenceTooShort && !openedRef.current) {
+      openedRef.current = true;
+      modeRef.current = "liveness";
+      void begin();
+    }
     return () => {
       aliveRef.current = false;
       stopStream(streamRef.current);
@@ -169,27 +173,43 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
           continue;
         }
         try {
-          const result = await human.detect(canvas);
+          const scoring = sessionRef.current.step === "hold";
+          const result = await human.detect(canvas, {
+            face: {
+              antispoof: { skipFrames: scoring ? 0 : 99, skipTime: scoring ? 0 : 300 },
+              liveness: { skipFrames: scoring ? 0 : 99, skipTime: scoring ? 0 : 300 },
+            },
+          });
           if (stopped) return;
           const box = result.face?.[0]?.boxRaw;
           if (box) lastBoxRef.current = [box[0], box[1], box[2], box[3]];
+          const previousStep = sessionRef.current.step;
           const next = reduceSession(
             sessionRef.current,
             observe(result, frameBrightness(canvas), performance.now()),
           );
           sessionRef.current = next;
+          if (previousStep === "center" && next.step === "blink") {
+            const stills = captureStills(video, lastBoxRef.current);
+            if (stills) livePortraitRef.current = stills;
+          }
           const view = sessionView(next);
           if (view !== shown) {
             shown = view;
             setSession(next);
           }
           if (next.phase.kind === "passed") {
-            const stills = captureStills(video, lastBoxRef.current);
+            const stills = livePortraitRef.current;
             const photo = stills?.displayUrl ?? "";
-            setSelfie(photo);
             stopStream(streamRef.current);
             streamRef.current = null;
             stopped = true;
+            if (!photo || !stills) {
+              setError("We couldn't keep the live photo. Try again.");
+              setScreen("model-error");
+              return;
+            }
+            setSelfie(photo);
             if (modeRef.current === "liveness") {
               if (!reportedRef.current) {
                 reportedRef.current = true;
@@ -199,7 +219,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
               return;
             }
             setScreen("matching");
-            void finishMatch(photo, stills?.matchCanvas ?? null, next);
+            void finishMatch(photo, stills.matchCanvas, next);
             return;
           }
           if (next.phase.kind === "failed") {
@@ -237,6 +257,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     setError("");
     readyRef.current = false;
     humanRef.current = null;
+    livePortraitRef.current = null;
     setFaceReady(false);
     setScreen("starting");
     try {
@@ -267,8 +288,9 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
       sessionRef.current = fresh;
       setSession(fresh);
       setSelfie("");
-      reportedRef.current = false;
-      lastBoxRef.current = undefined;
+    reportedRef.current = false;
+    livePortraitRef.current = null;
+    lastBoxRef.current = undefined;
       humanRef.current = human;
       readyRef.current = true;
       setFaceReady(true);
@@ -298,12 +320,6 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     }
   }
 
-  function startLiveness() {
-    modeRef.current = "liveness";
-    setMode("liveness");
-    void begin();
-  }
-
   function retry() {
     setFaceMatch(undefined);
     if (!streamRef.current || !humanRef.current) {
@@ -315,6 +331,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     setSession(fresh);
     setSelfie("");
     reportedRef.current = false;
+    livePortraitRef.current = null;
     readyRef.current = true;
     setFaceReady(true);
     setScreen("live");
@@ -412,9 +429,6 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
       />
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-6">
-        {screen === "intro" && (
-          <Intro onLiveness={startLiveness} buttonRef={primaryRef} />
-        )}
         {screen === "bad-reference" && <BadReference />}
         {screen === "id" && (
           <IdStep
@@ -505,52 +519,6 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             onAction={() => void begin()}
           />
         )}
-      </div>
-    </div>
-  );
-}
-
-function Intro({
-  onLiveness,
-  buttonRef,
-}: {
-  onLiveness: () => void;
-  buttonRef: RefObject<HTMLButtonElement | null>;
-}) {
-  return (
-    <div className="flex flex-1 flex-col justify-center">
-      <h1 className="font-heading text-[2rem] leading-[1.15] tracking-tight">
-        What should we check?
-      </h1>
-      <p className="mt-3 max-w-sm text-[15px] leading-6 text-muted-foreground">
-        Choose a check. Face match is turned off for now.
-      </p>
-      <div className="mt-8 flex flex-col gap-3">
-        <button
-          ref={buttonRef}
-          type="button"
-          onClick={onLiveness}
-          className="rounded-2xl border border-border bg-card px-4 py-4 text-left transition-colors hover:bg-secondary"
-        >
-          <span className="font-heading text-xl tracking-tight">Liveness</span>
-          <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-            Look at the camera, blink, and turn your head.
-          </span>
-        </button>
-        <div
-          aria-disabled="true"
-          className="rounded-2xl border border-border px-4 py-4 text-left opacity-45"
-        >
-          <span className="flex items-center justify-between gap-3">
-            <span className="font-heading text-xl tracking-tight">Liveness + face match</span>
-            <span className="text-[11px] tracking-wide text-muted-foreground uppercase">
-              Unavailable
-            </span>
-          </span>
-          <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-            Also compare the live face with a photo of an ID.
-          </span>
-        </div>
       </div>
     </div>
   );
@@ -903,7 +871,7 @@ function StatusBlock({
 }
 
 function sectionLabel(screen: Screen): string {
-  if (screen === "intro" || screen === "bad-reference") return "Choose";
+  if (screen === "bad-reference") return "Choose";
   if (screen === "id") return "ID photo";
   if (screen === "passed" || screen === "unmatched" || screen === "failed") return "Result";
   return "Camera";

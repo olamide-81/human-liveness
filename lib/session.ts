@@ -27,6 +27,43 @@ const LIVE_MIN = 0.5;
 
 export type ImageFacing = "left" | "center" | "right" | "unknown";
 
+/** Distances on the face mesh, divided by the face height so size does not matter. */
+export type FaceMark = {
+  eyeSpan: number;
+  cheekSpan: number;
+  noseY: number;
+};
+
+const EYE_SPAN = 0.09;
+const CHEEK_SPAN = 0.12;
+const NOSE_DROP = 0.08;
+
+export function sameFace(locked: FaceMark, now: FaceMark): boolean {
+  return (
+    Math.abs(locked.eyeSpan - now.eyeSpan) <= EYE_SPAN &&
+    Math.abs(locked.cheekSpan - now.cheekSpan) <= CHEEK_SPAN &&
+    Math.abs(locked.noseY - now.noseY) <= NOSE_DROP
+  );
+}
+
+export function faceMark(mesh: number[][] | undefined): FaceMark | undefined {
+  if (!mesh || mesh.length < 455) return undefined;
+  const dist = (a: number, b: number) => {
+    const dx = mesh[a][0] - mesh[b][0];
+    const dy = mesh[a][1] - mesh[b][1];
+    return Math.hypot(dx, dy);
+  };
+  const height = dist(10, 152);
+  const eye = dist(33, 263);
+  if (height < 1e-4 || eye < 1e-4) return undefined;
+  const midY = (mesh[33][1] + mesh[263][1]) / 2;
+  return {
+    eyeSpan: eye / height,
+    cheekSpan: dist(234, 454) / height,
+    noseY: (mesh[1][1] - midY) / height,
+  };
+}
+
 export type Observation = {
   at: number;
   faceCount: number;
@@ -41,6 +78,8 @@ export type Observation = {
   blinkRight: boolean;
   imageFacing: ImageFacing;
   brightness: number;
+  /** Shape of the face from the mesh already running. Absent when the mesh is missing. */
+  mark?: FaceMark;
 };
 
 export type Scores = {
@@ -48,7 +87,7 @@ export type Scores = {
   looksLive: number | null;
 };
 
-export type FailureCode = "timeout" | "spoof" | "not-live" | "no-samples";
+export type FailureCode = "timeout" | "spoof" | "not-live" | "no-samples" | "swapped";
 
 export type SessionPhase =
   | { kind: "running"; step: Step; hint: string; progress: number }
@@ -62,6 +101,8 @@ export type SessionState = {
   holdSince?: number;
   blinkSeen: boolean;
   blinkSeenAt?: number;
+  /** Face shape locked while the person is looking straight, before the turns. */
+  faceMark?: FaceMark;
   realSamples: number[];
   liveSamples: number[];
 };
@@ -116,7 +157,9 @@ export function reduceSession(prev: SessionState, obs: Observation): SessionStat
 
   if (prev.step === "center") {
     if (facing !== "center") return running(clearHold(prev), STEP_HINT.center, obs.at);
-    return holdOrAdvance(prev, obs, CENTER_MS, "blink");
+    const next = holdOrAdvance(prev, obs, CENTER_MS, "blink");
+    if (next.step === "blink" && obs.mark) return { ...next, faceMark: obs.mark };
+    return next;
   }
 
   if (prev.step === "blink") {
@@ -154,6 +197,13 @@ export function reduceSession(prev: SessionState, obs: Observation): SessionStat
   }
 
   if (facing !== "center") return running(clearHold(prev), STEP_HINT.hold, obs.at);
+  if (prev.faceMark && obs.mark && !sameFace(prev.faceMark, obs.mark)) {
+    return fail(
+      prev,
+      "swapped",
+      "The face changed. The person who started has to stay in view until the end.",
+    );
+  }
 
   const state: SessionState = {
     ...prev,
@@ -275,7 +325,7 @@ function judge(state: SessionState): SessionState {
       },
     };
   }
-  if (scores.looksReal < REAL_MIN) {
+  if (scores.looksReal < REAL_MIN || lastOf(state.realSamples) < REAL_MIN) {
     return {
       ...state,
       holdSince: undefined,
@@ -287,7 +337,7 @@ function judge(state: SessionState): SessionState {
       },
     };
   }
-  if (scores.looksLive < LIVE_MIN) {
+  if (scores.looksLive < LIVE_MIN || lastOf(state.liveSamples) < LIVE_MIN) {
     return {
       ...state,
       holdSince: undefined,
@@ -318,6 +368,10 @@ function pushSample(samples: number[], value: number | undefined): number[] {
   const next = samples.length >= 12 ? samples.slice(1) : samples.slice();
   next.push(value);
   return next;
+}
+
+function lastOf(values: number[]): number {
+  return values.length === 0 ? 0 : values[values.length - 1];
 }
 
 function median(values: number[]): number | null {

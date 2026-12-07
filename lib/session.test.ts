@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createSession,
+  faceMark,
   reduceSession,
+  sameFace,
   type Observation,
   type SessionState,
 } from "./session.ts";
@@ -126,6 +128,51 @@ test("the check ends when time runs out", () => {
   assert.equal(state.phase.code, "timeout");
 });
 
+test("a different face on the last step fails", () => {
+  const mark = { eyeSpan: 0.45, cheekSpan: 0.8, noseY: 0.2 };
+  const swapped = { eyeSpan: 0.2, cheekSpan: 0.8, noseY: 0.2 };
+  let state = run(0, [obs({ at: 0, mark }), obs({ at: 800, mark })]);
+  assert.equal(state.step, "blink");
+  assert.equal(state.faceMark, mark);
+  state = reduceSession(state, obs({ at: 900, blinkRight: true, mark }));
+  state = reduceSession(state, obs({ at: 1_100, mark }));
+  state = reduceSession(state, obs({ at: 1_100, imageFacing: "right", mark }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right", mark }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "left", mark }));
+  state = reduceSession(state, obs({ at: 2_300, imageFacing: "left", mark }));
+  state = reduceSession(state, obs({ at: 2_300, real: 0.9, live: 0.9, mark: swapped }));
+  assert.equal(state.phase.kind, "failed");
+  if (state.phase.kind !== "failed") return;
+  assert.equal(state.phase.code, "swapped");
+});
+
+test("a photo swapped in at the end fails even when earlier scores were strong", () => {
+  let state = run(0, [obs({ at: 0 }), obs({ at: 800 })]);
+  state = reduceSession(state, obs({ at: 900, blinkRight: true }));
+  state = reduceSession(state, obs({ at: 1_100 }));
+  state = reduceSession(state, obs({ at: 1_100, imageFacing: "right" }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "right" }));
+  state = reduceSession(state, obs({ at: 1_700, imageFacing: "left" }));
+  state = reduceSession(state, obs({ at: 2_300, imageFacing: "left" }));
+  state = reduceSession(state, obs({ at: 2_300, real: 0.9, live: 0.9 }));
+  state = reduceSession(state, obs({ at: 3_800, real: 0.1, live: 0.9 }));
+  assert.equal(state.phase.kind, "failed");
+  if (state.phase.kind !== "failed") return;
+  assert.equal(state.phase.code, "spoof");
+});
+
+test("the same face shape is accepted and a changed one is not", () => {
+  const mesh = faceMesh();
+  const mark = faceMark(mesh);
+  assert.ok(mark);
+  assert.equal(sameFace(mark, mark), true);
+  mesh[33] = [0.42, 0.4, 0];
+  mesh[263] = [0.58, 0.4, 0];
+  const swapped = faceMark(mesh);
+  assert.ok(swapped);
+  assert.equal(sameFace(mark, swapped), false);
+});
+
 test("a finished check ignores later frames", () => {
   const passed = happyPath(0.9, 0.9);
   const again = reduceSession(passed, obs({ at: 20_000, faceCount: 0 }));
@@ -153,4 +200,16 @@ function happyPath(real: number, live: number): SessionState {
   state = reduceSession(state, obs({ at: 2_300, real, live }));
   state = reduceSession(state, obs({ at: 3_800, real, live }));
   return state;
+}
+
+function faceMesh(): number[][] {
+  const pts = Array.from({ length: 468 }, () => [0, 0, 0]);
+  pts[10] = [0.5, 0.2, 0];
+  pts[152] = [0.5, 0.7, 0];
+  pts[33] = [0.35, 0.4, 0];
+  pts[263] = [0.65, 0.4, 0];
+  pts[234] = [0.25, 0.5, 0];
+  pts[454] = [0.75, 0.5, 0];
+  pts[1] = [0.5, 0.5, 0];
+  return pts;
 }

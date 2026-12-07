@@ -1,4 +1,4 @@
-import type { ImageFacing, Observation } from "@/lib/session";
+import { faceMark, type ImageFacing, type Observation } from "@/lib/session";
 import { publicUrl } from "@/lib/public-url";
 
 /** Square sent to the face models. BlazeFace reads 256, so a larger frame is wasted work. */
@@ -11,6 +11,8 @@ type DetectedFace = {
   real?: number;
   live?: number;
   rotation?: { angle: { roll: number; pitch: number; yaw: number } } | null;
+  mesh?: number[][];
+  meshRaw?: number[][];
 };
 
 type Detection = {
@@ -21,7 +23,10 @@ type Detection = {
 type HumanInstance = {
   load: () => Promise<void>;
   warmup: () => Promise<void>;
-  detect: (input: HTMLCanvasElement) => Promise<Detection>;
+  detect: (
+    input: HTMLCanvasElement,
+    config?: Record<string, unknown>,
+  ) => Promise<Detection>;
 };
 
 type HumanModule = {
@@ -198,6 +203,7 @@ export function observe(
     blinkRight: gestures.includes("blink right eye"),
     imageFacing,
     brightness,
+    mark: faceMark(face?.meshRaw ?? face?.mesh),
   };
 }
 
