@@ -7,6 +7,22 @@ import type { WitnessError, WitnessResult } from "@/lib/types";
 
 const REFERENCE_ID = "witness-test-001";
 
+const SCRIPT_TAG = `<script src="https://olamide-81.github.io/human-liveness-preview/witness.js"></script>
+<script>
+  var check = new Witness({
+    referenceId: "user_123",
+    metadata: { name: "Ada" },
+    onSuccess: function (result) {
+      fetch("https://their-api.example/liveness", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(result)
+      });
+    }
+  });
+  check.open();
+</script>`;
+
 type WitnessHandle = {
   open: () => void;
   close: () => void;
@@ -14,6 +30,8 @@ type WitnessHandle = {
 
 type WitnessCtor = new (options: {
   referenceId?: string;
+  metadata?: Record<string, string | number | boolean | null>;
+  endpoint?: string;
   onSuccess?: (result: WitnessResult) => void;
   onError?: (error: WitnessError) => void;
   onClose?: () => void;
@@ -59,6 +77,7 @@ export function TestDesk() {
     widget?.close();
     const next = new Ctor({
       referenceId: REFERENCE_ID,
+      metadata: { name: "Ada" },
       onSuccess(payload) {
         setResult(payload);
         setError("");
@@ -117,6 +136,23 @@ export function TestDesk() {
           A still photo held up to the camera should not pass. A video of a
           face, played on another phone, can still get through.
         </p>
+
+        <section className="mt-10">
+          <p className="text-sm font-medium tracking-wide text-[#1f6a45] uppercase">
+            Use it
+          </p>
+          <h2 className="mt-3 font-heading text-2xl tracking-tight">
+            Add the check to your site.
+          </h2>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            One script tag. Your page sends a reference and any details you
+            already know. The result comes back here, and your own server
+            sends it to your API.
+          </p>
+          <pre className="mt-4 overflow-x-auto rounded-2xl bg-[#1c1915] p-4 text-xs leading-5 text-[#f6f3ec]">
+            {SCRIPT_TAG}
+          </pre>
+        </section>
       </main>
     </div>
   );
@@ -147,6 +183,10 @@ function Confirmation({ result }: { result: WitnessResult }) {
           <p className="font-heading text-xl tracking-tight">Successful</p>
           <p className="text-sm text-muted-foreground">
             {formatLagos(result.completedAt)}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {result.referenceId}
+            {result.metadata?.name ? ` · ${String(result.metadata.name)}` : ""}
           </p>
         </div>
       </div>

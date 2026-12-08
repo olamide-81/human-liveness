@@ -2,17 +2,44 @@
 
 import { useEffect, useState } from "react";
 import { WitnessWidget } from "@/components/witness-widget";
+import type { WitnessMetadata } from "@/lib/types";
 
 export default function EmbedPage() {
-  const [reference, setReference] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [reference, setReference] = useState("");
+  const [metadata, setMetadata] = useState<WitnessMetadata | undefined>(undefined);
 
   useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get("reference");
-    setReference(value ?? "");
+    const params = new URLSearchParams(window.location.search);
+    setReference(params.get("reference") ?? "");
+    setMetadata(readMetadata(params.get("metadata")));
+    setReady(true);
   }, []);
 
-  if (reference === null) return <EmbedFallback />;
-  return <WitnessWidget referenceId={reference} />;
+  if (!ready) return <EmbedFallback />;
+  return <WitnessWidget referenceId={reference} metadata={metadata} />;
+}
+
+function readMetadata(raw: string | null): WitnessMetadata | undefined {
+  if (!raw || raw.length > 1500) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const metadata: WitnessMetadata = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean" ||
+        value === null
+      ) {
+        metadata[key] = value;
+      }
+    }
+    return Object.keys(metadata).length > 0 ? metadata : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function EmbedFallback() {

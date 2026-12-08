@@ -6,21 +6,42 @@
     this.opts = options || {};
     this.overlay = null;
     this.frame = null;
+    this.popup = null;
+    this.embedOrigin = "";
     this.closed = false;
     this._onMessage = this._onMessage.bind(this);
   }
 
   Witness.prototype.open = function () {
-    if (this.overlay) return;
+    if (this.overlay || (this.popup && !this.popup.closed)) return;
     this.closed = false;
 
-    var reference = this.opts.referenceId || "";
+    var root = endpoint(this.opts);
     var params = new URLSearchParams();
+    var reference = this.opts.referenceId || "";
     if (reference) params.set("reference", reference);
-    var root = siteRoot();
+    var metadata = this.opts.metadata;
+    if (metadata && typeof metadata === "object") {
+      var encoded = JSON.stringify(metadata);
+      if (encoded.length <= 1500) params.set("metadata", encoded);
+    }
+    params.set("host", window.location.origin);
+
+    var url = root + "/embed/?" + params.toString();
+    this.embedOrigin = originOf(root);
     var narrow = window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
     if (narrow) {
-      window.location.assign(root + "/embed/?" + params.toString());
+      var popup = window.open(url, "witness-check", "popup,width=420,height=760");
+      if (!popup) {
+        if (typeof this.opts.onError === "function") {
+          this.opts.onError({
+            message: "Allow pop-ups so the face check can open on this phone.",
+          });
+        }
+        return;
+      }
+      this.popup = popup;
+      window.addEventListener("message", this._onMessage);
       return;
     }
 
@@ -34,7 +55,7 @@
     frame.title = "Confirm you are a real person";
     frame.allow = "camera";
     frame.setAttribute("allowfullscreen", "");
-    frame.src = root + "/embed/?" + params.toString();
+    frame.src = url;
 
     overlay.appendChild(frame);
     document.body.appendChild(overlay);
@@ -52,15 +73,19 @@
     if (this.overlay && this.overlay.parentNode) {
       this.overlay.parentNode.removeChild(this.overlay);
     }
+    if (this.popup && !this.popup.closed) this.popup.close();
     this.overlay = null;
     this.frame = null;
+    this.popup = null;
     document.body.style.overflow = "";
     if (typeof this.opts.onClose === "function") this.opts.onClose();
   };
 
   Witness.prototype._onMessage = function (event) {
-    if (event.origin !== window.location.origin) return;
-    if (!this.frame || event.source !== this.frame.contentWindow) return;
+    if (!this.embedOrigin || event.origin !== this.embedOrigin) return;
+    var fromFrame = this.frame && event.source === this.frame.contentWindow;
+    var fromPopup = this.popup && event.source === this.popup;
+    if (!fromFrame && !fromPopup) return;
     var data = event.data;
     if (!data || data.source !== SOURCE) return;
     if (data.type === "success" && typeof this.opts.onSuccess === "function") {
@@ -72,6 +97,22 @@
     if (data.type === "close") this.close();
   };
 
+  function endpoint(opts) {
+    if (opts && opts.endpoint) return String(opts.endpoint).replace(/\/$/, "");
+    var root = siteRoot();
+    if (root === null) return "https://olamide-81.github.io/human-liveness-preview";
+    return root;
+  }
+
+  function originOf(root) {
+    if (!root) return window.location.origin;
+    try {
+      return new URL(root, window.location.href).origin;
+    } catch (e) {
+      return window.location.origin;
+    }
+  }
+
   function siteRoot() {
     var scripts = document.getElementsByTagName("script");
     for (var i = scripts.length - 1; i >= 0; i--) {
@@ -79,7 +120,7 @@
       var at = src.indexOf("/witness.js");
       if (at !== -1) return src.slice(0, at);
     }
-    return "";
+    return null;
   }
 
   function ensureStyle() {
@@ -94,5 +135,6 @@
     document.head.appendChild(style);
   }
 
-  window.Witness = Witness;
+  if (typeof window !== "undefined") window.Witness = Witness;
+  if (typeof module !== "undefined" && module.exports) module.exports = Witness;
 })();

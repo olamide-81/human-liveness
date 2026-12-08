@@ -5,8 +5,12 @@ export type WitnessScores = {
   looksLive: number;
 };
 
+export type WitnessMetadata = Record<string, string | number | boolean | null>;
+
 export type WitnessResult = {
   referenceId: string;
+  /** Values the host page sent in. Absent when the host sent none. */
+  metadata?: WitnessMetadata;
   status: "passed";
   completedAt: string;
   selfieDataUrl: string;

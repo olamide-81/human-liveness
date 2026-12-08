@@ -21,7 +21,7 @@ import {
   STEPS,
   type SessionState,
 } from "@/lib/session";
-import { WITNESS_SOURCE, type WitnessResult } from "@/lib/types";
+import { WITNESS_SOURCE, type WitnessMetadata, type WitnessResult } from "@/lib/types";
 
 type Screen =
   | "bad-reference"
@@ -42,7 +42,13 @@ type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unclear" | "unreada
 const MIN_REFERENCE = 10;
 const MAX_ID_BYTES = 12 * 1024 * 1024;
 
-export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
+export function WitnessWidget({
+  referenceId = "",
+  metadata,
+}: {
+  referenceId?: string;
+  metadata?: WitnessMetadata;
+}) {
   const givenReference = referenceId.trim();
   const referenceTooShort =
     givenReference.length > 0 && givenReference.length < MIN_REFERENCE;
@@ -67,6 +73,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
     undefined,
   );
   const referenceRef = useRef(givenReference);
+  const metadataRef = useRef(metadata);
   const idEmbeddingRef = useRef<number[] | null>(null);
   const idPortraitRef = useRef("");
   const idRequestRef = useRef(0);
@@ -80,6 +87,11 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
   const router = useRouter();
 
   const leave = useCallback(() => {
+    if (window.opener && !window.opener.closed) {
+      publish({ type: "close" });
+      window.close();
+      return;
+    }
     if (window.parent !== window) {
       publish({ type: "close" });
       return;
@@ -143,6 +155,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
               passed,
               distance,
               idPortraitRef.current,
+              metadataRef.current,
             );
           }
           setScreen("passed");
@@ -213,7 +226,7 @@ export function WitnessWidget({ referenceId = "" }: { referenceId?: string }) {
             if (modeRef.current === "liveness") {
               if (!reportedRef.current) {
                 reportedRef.current = true;
-                publishLiveness(referenceRef.current, photo, next);
+                publishLiveness(referenceRef.current, photo, next, metadataRef.current);
               }
               setScreen("passed");
               return;
@@ -958,19 +971,45 @@ function faceMatchLine(value: number | null | undefined, passed: boolean): strin
   return `Face match ${percent(value)}. ${passed ? "Successful" : "Failed"}.`;
 }
 
-function publish(message: Record<string, unknown> & { type: string }) {
-  if (typeof window === "undefined" || window.parent === window) return;
-  window.parent.postMessage(
-    { source: WITNESS_SOURCE, ...message },
-    window.location.origin,
-  );
+function hostOrigin(): string | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("host");
+  if (!value) return null;
+  try {
+    const origin = new URL(value).origin;
+    return origin === "null" ? null : origin;
+  } catch {
+    return null;
+  }
 }
 
-function publishLiveness(referenceId: string, photo: string, next: SessionState) {
+function publish(message: Record<string, unknown> & { type: string }) {
+  if (typeof window === "undefined") return;
+  const payload = { source: WITNESS_SOURCE, ...message };
+  const host = hostOrigin();
+  if (window.parent !== window) {
+    window.parent.postMessage(payload, host ?? window.location.origin);
+  }
+  if (window.opener && !window.opener.closed) {
+    window.opener.postMessage(payload, host ?? "*");
+  }
+}
+
+function withMetadata(result: WitnessResult, metadata?: WitnessMetadata): WitnessResult {
+  return metadata ? { ...result, metadata } : result;
+}
+
+function publishLiveness(
+  referenceId: string,
+  photo: string,
+  next: SessionState,
+  metadata?: WitnessMetadata,
+) {
   if (next.phase.kind !== "passed") return;
   const scores = next.phase.scores;
   if (scores.looksReal == null || scores.looksLive == null) return;
-  const result: WitnessResult = {
+  const result = withMetadata(
+    {
     referenceId,
     status: "passed",
     completedAt: new Date().toISOString(),
@@ -984,7 +1023,9 @@ function publishLiveness(referenceId: string, photo: string, next: SessionState)
       looksReal: scores.looksReal,
       looksLive: scores.looksLive,
     },
-  };
+  },
+    metadata,
+  );
   publish({ type: "success", result });
 }
 
@@ -994,11 +1035,13 @@ function publishPass(
   next: SessionState,
   faceMatch: number,
   idPortrait: string,
+  metadata?: WitnessMetadata,
 ) {
   if (next.phase.kind !== "passed") return;
   const scores = next.phase.scores;
   if (scores.looksReal == null || scores.looksLive == null) return;
-  const result: WitnessResult = {
+  const result = withMetadata(
+    {
     referenceId,
     status: "passed",
     completedAt: new Date().toISOString(),
@@ -1015,7 +1058,9 @@ function publishPass(
       looksReal: scores.looksReal,
       looksLive: scores.looksLive,
     },
-  };
+  },
+    metadata,
+  );
   publish({ type: "success", result });
 }
 

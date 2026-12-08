@@ -1,0 +1,21 @@
+{
+  "name": "@olamide-81/witness",
+  "version": "0.1.0",
+  "description": "Browser loader for the Witness liveness check. Face models stay on the hosted site.",
+  "license": "MIT",
+  "main": "witness.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./witness.js"
+    }
+  },
+  "files": [
+    "witness.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": true
+}
