@@ -2,22 +2,24 @@
 
 import { useEffect, useState } from "react";
 import { WitnessWidget } from "@/components/witness-widget";
-import type { WitnessMetadata } from "@/lib/types";
+import type { WitnessMetadata, WitnessTheme } from "@/lib/types";
 
 export default function EmbedPage() {
   const [ready, setReady] = useState(false);
   const [reference, setReference] = useState("");
   const [metadata, setMetadata] = useState<WitnessMetadata | undefined>(undefined);
+  const [theme, setTheme] = useState<WitnessTheme | undefined>(undefined);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setReference(params.get("reference") ?? "");
     setMetadata(readMetadata(params.get("metadata")));
+    setTheme(readTheme(params.get("theme")));
     setReady(true);
   }, []);
 
   if (!ready) return <EmbedFallback />;
-  return <WitnessWidget referenceId={reference} metadata={metadata} />;
+  return <WitnessWidget referenceId={reference} metadata={metadata} theme={theme} />;
 }
 
 function readMetadata(raw: string | null): WitnessMetadata | undefined {
@@ -39,6 +41,39 @@ function readMetadata(raw: string | null): WitnessMetadata | undefined {
     return Object.keys(metadata).length > 0 ? metadata : undefined;
   } catch {
     return undefined;
+  }
+}
+
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function readTheme(raw: string | null): WitnessTheme | undefined {
+  if (!raw || raw.length > 1500) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const source = parsed as Record<string, unknown>;
+    const theme: WitnessTheme = {};
+    if (typeof source.name === "string") {
+      const name = source.name.trim().slice(0, 40);
+      if (name) theme.name = name;
+    }
+    if (typeof source.color === "string" && HEX_COLOR.test(source.color)) {
+      theme.color = source.color;
+    }
+    if (typeof source.logo === "string" && isHttpsLogo(source.logo)) {
+      theme.logo = source.logo;
+    }
+    return theme.name || theme.color || theme.logo ? theme : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isHttpsLogo(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
   }
 }
 

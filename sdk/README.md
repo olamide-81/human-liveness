@@ -8,6 +8,11 @@ A thin loader for the Witness liveness check. The face models stay on the hosted
   var check = new Witness({
     referenceId: "user_123",
     metadata: { name: "Ada" },
+    theme: {
+      name: "Paxalpay",
+      color: "#0B6E4F",
+      logo: "https://paxalpay.example/logo.svg"
+    },
     onSuccess: function (result) {
       fetch("https://their-api.example/liveness", {
         method: "POST",
@@ -35,4 +40,6 @@ const check = new Witness({
 check.open();
 ```
 
-`onSuccess` receives `referenceId`, the `metadata` you passed in, and the liveness verdict. Your server is the only place that should call your API.
+`onSuccess` receives `referenceId`, the `metadata` you passed in, and the liveness verdict. Your server is the only place that should call your API. `theme` is shown on the check and is not part of the result.
+
+The full guide is at https://olamide-81.github.io/human-liveness-preview/docs/

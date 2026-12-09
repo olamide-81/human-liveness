@@ -7,6 +7,13 @@ export type WitnessScores = {
 
 export type WitnessMetadata = Record<string, string | number | boolean | null>;
 
+/** Display-only brand for the check. Absent fields keep the Witness look. */
+export type WitnessTheme = {
+  name?: string;
+  color?: string;
+  logo?: string;
+};
+
 export type WitnessResult = {
   referenceId: string;
   /** Values the host page sent in. Absent when the host sent none. */

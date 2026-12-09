@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { publicUrl } from "@/lib/public-url";
 import type { WitnessError, WitnessResult } from "@/lib/types";
@@ -12,6 +13,11 @@ const SCRIPT_TAG = `<script src="https://olamide-81.github.io/human-liveness-pre
   var check = new Witness({
     referenceId: "user_123",
     metadata: { name: "Ada" },
+    theme: {
+      name: "Paxalpay",
+      color: "#0B6E4F",
+      logo: "https://paxalpay.example/logo.svg"
+    },
     onSuccess: function (result) {
       fetch("https://their-api.example/liveness", {
         method: "POST",
@@ -31,6 +37,7 @@ type WitnessHandle = {
 type WitnessCtor = new (options: {
   referenceId?: string;
   metadata?: Record<string, string | number | boolean | null>;
+  theme?: { name?: string; color?: string; logo?: string };
   endpoint?: string;
   onSuccess?: (result: WitnessResult) => void;
   onError?: (error: WitnessError) => void;
@@ -97,7 +104,9 @@ export function TestDesk() {
     <div className="min-h-full bg-background text-foreground">
       <header className="mx-auto flex w-full max-w-lg items-center justify-between px-5 py-5 sm:px-0">
         <p className="font-heading text-xl tracking-tight">Witness</p>
-        <p className="text-sm text-muted-foreground">Test</p>
+        <Link href="/docs" className="text-sm text-muted-foreground">
+          Guide
+        </Link>
       </header>
 
       <main className="mx-auto w-full max-w-lg px-5 pb-16 sm:px-0">
@@ -147,7 +156,11 @@ export function TestDesk() {
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             One script tag. Your page sends a reference and any details you
             already know. The result comes back here, and your own server
-            sends it to your API.
+            sends it to your API.{" "}
+            <Link href="/docs" className="text-foreground underline underline-offset-4">
+              Read the guide
+            </Link>
+            .
           </p>
           <pre className="mt-4 overflow-x-auto rounded-2xl bg-[#1c1915] p-4 text-xs leading-5 text-[#f6f3ec]">
             {SCRIPT_TAG}

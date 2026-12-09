@@ -25,6 +25,8 @@
       var encoded = JSON.stringify(metadata);
       if (encoded.length <= 1500) params.set("metadata", encoded);
     }
+    var theme = themeParam(this.opts.theme);
+    if (theme) params.set("theme", theme);
     params.set("host", window.location.origin);
 
     var url = root + "/embed/?" + params.toString();
@@ -96,6 +98,29 @@
     }
     if (data.type === "close") this.close();
   };
+
+  function themeParam(theme) {
+    if (!theme || typeof theme !== "object") return "";
+    var clean = {};
+    if (typeof theme.name === "string") {
+      var name = theme.name.trim().slice(0, 40);
+      if (name) clean.name = name;
+    }
+    if (typeof theme.color === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(theme.color)) {
+      clean.color = theme.color;
+    }
+    if (typeof theme.logo === "string") {
+      try {
+        var logo = new URL(theme.logo);
+        if (logo.protocol === "https:") clean.logo = logo.href;
+      } catch (e) {
+        /* A logo that is not an https address is ignored. */
+      }
+    }
+    if (!clean.name && !clean.color && !clean.logo) return "";
+    var encoded = JSON.stringify(clean);
+    return encoded.length <= 1500 ? encoded : "";
+  }
 
   function endpoint(opts) {
     if (opts && opts.endpoint) return String(opts.endpoint).replace(/\/$/, "");

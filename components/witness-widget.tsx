@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ import {
   STEPS,
   type SessionState,
 } from "@/lib/session";
-import { WITNESS_SOURCE, type WitnessMetadata, type WitnessResult } from "@/lib/types";
+import { WITNESS_SOURCE, type WitnessMetadata, type WitnessResult, type WitnessTheme } from "@/lib/types";
 
 type Screen =
   | "bad-reference"
@@ -45,9 +45,11 @@ const MAX_ID_BYTES = 12 * 1024 * 1024;
 export function WitnessWidget({
   referenceId = "",
   metadata,
+  theme,
 }: {
   referenceId?: string;
   metadata?: WitnessMetadata;
+  theme?: WitnessTheme;
 }) {
   const givenReference = referenceId.trim();
   const referenceTooShort =
@@ -62,6 +64,7 @@ export function WitnessWidget({
   const [faceMatch, setFaceMatch] = useState<number | null | undefined>(undefined);
   const [error, setError] = useState("");
   const [faceReady, setFaceReady] = useState(false);
+  const [logoVisible, setLogoVisible] = useState(Boolean(theme?.logo));
   const mode = "liveness" as CheckMode;
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -415,15 +418,33 @@ export function WitnessWidget({
   const activeStep = session.step;
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div
+      className="flex h-dvh flex-col bg-background text-foreground"
+      style={
+        theme?.color
+          ? ({ "--primary": theme.color, "--ring": theme.color } as CSSProperties)
+          : undefined
+      }
+    >
       <header className="flex items-center justify-between px-5 pt-5 pb-2">
-        <div>
-          <p className="font-heading text-[1.35rem] leading-none tracking-tight">
-            Witness
-          </p>
-          <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">
-            {sectionLabel(screen)}
-          </p>
+        <div className="flex items-center gap-3">
+          {theme?.logo && logoVisible && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={theme.logo}
+              alt=""
+              className="size-8 object-contain"
+              onError={() => setLogoVisible(false)}
+            />
+          )}
+          <div>
+            <p className="font-heading text-[1.35rem] leading-none tracking-tight">
+              {theme?.name || "Witness"}
+            </p>
+            <p className="mt-1 text-xs tracking-wide text-muted-foreground uppercase">
+              {sectionLabel(screen)}
+            </p>
+          </div>
         </div>
         <Button
           variant="ghost"
@@ -667,7 +688,7 @@ function LiveStage({
         </div>
         {visible && (
           <svg
-            className="pointer-events-none absolute inset-0 text-[#1f6a45]"
+            className="pointer-events-none absolute inset-0 text-primary"
             viewBox="0 0 100 100"
             aria-hidden
           >
@@ -716,7 +737,7 @@ function LiveStage({
                   current
                     ? "font-semibold text-foreground"
                     : done
-                      ? "text-[#1f6a45]"
+                      ? "text-primary"
                       : "text-muted-foreground"
                 }
                 aria-current={current ? "step" : undefined}
@@ -793,7 +814,7 @@ function Outcome({
           <div
             className={`grid size-16 place-items-center rounded-full text-sm font-medium ${
               tone === "pass"
-                ? "bg-[#e5f2ea] text-[#1f6a45]"
+                ? "bg-primary/15 text-primary"
                 : "bg-[#f8e8e4] text-[#8d3a32]"
             }`}
           >

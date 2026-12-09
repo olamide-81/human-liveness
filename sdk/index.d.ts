@@ -23,6 +23,12 @@ export type WitnessResult = {
 export type WitnessOptions = {
   referenceId?: string;
   metadata?: WitnessMetadata;
+  /** Name, accent, and logo shown on the check. Omitted fields keep the Witness look. */
+  theme?: {
+    name?: string;
+    color?: string;
+    logo?: string;
+  };
   /** Site that serves the check. Defaults to the public preview. */
   endpoint?: string;
   onSuccess?: (result: WitnessResult) => void;
