@@ -60,10 +60,17 @@ function readTheme(raw: string | null): WitnessTheme | undefined {
     if (typeof source.color === "string" && HEX_COLOR.test(source.color)) {
       theme.color = source.color;
     }
+    if (typeof source.font === "string" && isFontName(source.font)) {
+      theme.font = source.font.trim().slice(0, 40);
+    }
+    if (typeof source.fontUrl === "string" && isFontFile(source.fontUrl)) {
+      theme.fontUrl = source.fontUrl;
+    }
+    if (theme.fontUrl && !theme.font) theme.font = "HostBrand";
     if (typeof source.logo === "string" && isHttpsLogo(source.logo)) {
       theme.logo = source.logo;
     }
-    return theme.name || theme.color || theme.logo ? theme : undefined;
+    return theme.name || theme.color || theme.logo || theme.font ? theme : undefined;
   } catch {
     return undefined;
   }
@@ -72,6 +79,19 @@ function readTheme(raw: string | null): WitnessTheme | undefined {
 function isHttpsLogo(value: string): boolean {
   try {
     return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isFontName(value: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9 .'-]{0,39}$/.test(value.trim());
+}
+
+function isFontFile(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && /\.(woff2|woff|ttf|otf)$/i.test(url.pathname);
   } catch {
     return false;
   }

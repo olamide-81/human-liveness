@@ -7,6 +7,8 @@ export type WitnessResult = {
   completedAt: string;
   selfieDataUrl: string;
   idPortraitDataUrl?: string;
+  /** Short code shown on the check. */
+  seal?: string;
   checks: {
     singleFace: true;
     centered: true;
@@ -23,10 +25,12 @@ export type WitnessResult = {
 export type WitnessOptions = {
   referenceId?: string;
   metadata?: WitnessMetadata;
-  /** Name, accent, and logo shown on the check. Omitted fields keep the Witness look. */
+  /** Name, color, font, and logo shown on the check. Omitted fields keep the Witness look. */
   theme?: {
     name?: string;
     color?: string;
+    font?: string;
+    fontUrl?: string;
     logo?: string;
   };
   /** Site that serves the check. Defaults to the public preview. */

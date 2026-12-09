@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useRouter } from "next/navigation";
-import { X } from "lucide-react";
+import { X, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   canvasFromBlob,
@@ -65,6 +65,7 @@ export function WitnessWidget({
   const [error, setError] = useState("");
   const [faceReady, setFaceReady] = useState(false);
   const [logoVisible, setLogoVisible] = useState(Boolean(theme?.logo));
+  const [seal, setSeal] = useState("");
   const mode = "liveness" as CheckMode;
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -77,6 +78,7 @@ export function WitnessWidget({
   );
   const referenceRef = useRef(givenReference);
   const metadataRef = useRef(metadata);
+  const sealRef = useRef("");
   const idEmbeddingRef = useRef<number[] | null>(null);
   const idPortraitRef = useRef("");
   const idRequestRef = useRef(0);
@@ -88,6 +90,35 @@ export function WitnessWidget({
   const readyRef = useRef(false);
   const openedRef = useRef(false);
   const router = useRouter();
+
+  useEffect(() => {
+    let alive = true;
+    void makeSeal(givenReference).then((value) => {
+      if (!alive) return;
+      sealRef.current = value;
+      setSeal(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [givenReference]);
+
+  useEffect(() => {
+    const family = theme?.font;
+    const url = theme?.fontUrl;
+    if (!family || !url || typeof FontFace === "undefined") return;
+    let cancelled = false;
+    const face = new FontFace(family, `url("${url}")`);
+    void face.load().then((loaded) => {
+      if (cancelled) return;
+      document.fonts.add(loaded);
+    }).catch(() => {
+      /* The named font stays as a fallback if the file cannot load. */
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [theme?.font, theme?.fontUrl]);
 
   const leave = useCallback(() => {
     if (window.opener && !window.opener.closed) {
@@ -159,6 +190,7 @@ export function WitnessWidget({
               distance,
               idPortraitRef.current,
               metadataRef.current,
+              sealRef.current,
             );
           }
           setScreen("passed");
@@ -229,7 +261,13 @@ export function WitnessWidget({
             if (modeRef.current === "liveness") {
               if (!reportedRef.current) {
                 reportedRef.current = true;
-                publishLiveness(referenceRef.current, photo, next, metadataRef.current);
+                publishLiveness(
+                  referenceRef.current,
+                  photo,
+                  next,
+                  metadataRef.current,
+                  sealRef.current,
+                );
               }
               setScreen("passed");
               return;
@@ -420,11 +458,7 @@ export function WitnessWidget({
   return (
     <div
       className="flex h-dvh flex-col bg-background text-foreground"
-      style={
-        theme?.color
-          ? ({ "--primary": theme.color, "--ring": theme.color } as CSSProperties)
-          : undefined
-      }
+      style={brandStyle(theme)}
     >
       <header className="flex items-center justify-between px-5 pt-5 pb-2">
         <div className="flex items-center gap-3">
@@ -554,6 +588,11 @@ export function WitnessWidget({
           />
         )}
       </div>
+      <p className="flex items-center justify-center gap-2 px-5 pt-2 pb-4 text-[11px] tracking-wide text-muted-foreground">
+        <Lock className="size-3" aria-hidden />
+        <span>Secured</span>
+        {seal && <span className="font-mono text-foreground">{seal}</span>}
+      </p>
     </div>
   );
 }
@@ -992,6 +1031,36 @@ function faceMatchLine(value: number | null | undefined, passed: boolean): strin
   return `Face match ${percent(value)}. ${passed ? "Successful" : "Failed"}.`;
 }
 
+function brandStyle(theme?: WitnessTheme): CSSProperties | undefined {
+  if (!theme?.color && !theme?.font) return undefined;
+  const style: CSSProperties & Record<string, string> = {};
+  if (theme.color) {
+    style["--primary"] = theme.color;
+    style["--ring"] = theme.color;
+  }
+  if (theme.font) {
+    const stack = `"${theme.font}", ui-sans-serif, system-ui, sans-serif`;
+    style.fontFamily = stack;
+    style["--font-outfit"] = stack;
+    style["--font-fraunces"] = stack;
+  }
+  return style;
+}
+
+async function makeSeal(referenceId: string): Promise<string> {
+  const nonce = crypto.getRandomValues(new Uint8Array(16));
+  const prefix = new TextEncoder().encode(`${referenceId}\n${Date.now()}\n`);
+  const mixed = new Uint8Array(prefix.length + nonce.length);
+  mixed.set(prefix);
+  mixed.set(nonce, prefix.length);
+  const digest = await crypto.subtle.digest("SHA-256", mixed);
+  return [...new Uint8Array(digest)]
+    .slice(0, 4)
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+}
+
 function hostOrigin(): string | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("host");
@@ -1020,11 +1089,16 @@ function withMetadata(result: WitnessResult, metadata?: WitnessMetadata): Witnes
   return metadata ? { ...result, metadata } : result;
 }
 
+function withSeal(result: WitnessResult, seal?: string): WitnessResult {
+  return seal ? { ...result, seal } : result;
+}
+
 function publishLiveness(
   referenceId: string,
   photo: string,
   next: SessionState,
   metadata?: WitnessMetadata,
+  seal?: string,
 ) {
   if (next.phase.kind !== "passed") return;
   const scores = next.phase.scores;
@@ -1047,7 +1121,7 @@ function publishLiveness(
   },
     metadata,
   );
-  publish({ type: "success", result });
+  publish({ type: "success", result: withSeal(result, seal) });
 }
 
 function publishPass(
@@ -1057,6 +1131,7 @@ function publishPass(
   faceMatch: number,
   idPortrait: string,
   metadata?: WitnessMetadata,
+  seal?: string,
 ) {
   if (next.phase.kind !== "passed") return;
   const scores = next.phase.scores;
@@ -1082,7 +1157,7 @@ function publishPass(
   },
     metadata,
   );
-  publish({ type: "success", result });
+  publish({ type: "success", result: withSeal(result, seal) });
 }
 
 function stopStream(stream: MediaStream | null) {

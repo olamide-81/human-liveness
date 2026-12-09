@@ -16,6 +16,8 @@ const SCRIPT = `<script src="https://olamide-81.github.io/human-liveness-preview
     theme: {
       name: "Paxalpay",
       color: "#0B6E4F",
+      font: "Paxalpay Sans",
+      fontUrl: "https://paxalpay.example/font.woff2",
       logo: "https://paxalpay.example/logo.svg"
     },
     onSuccess: function (result) {
@@ -35,6 +37,7 @@ const RESULT = `{
   "status": "passed",
   "completedAt": "2026-12-09T12:00:00.000Z",
   "selfieDataUrl": "data:image/jpeg;base64,...",
+  "seal": "A4F29C1B",
   "checks": {
     "singleFace": true,
     "centered": true,
@@ -112,9 +115,26 @@ export default function DocsPage() {
             name="theme.logo"
             text="An https address of an image, shown beside the name. An http address is ignored. If the image fails to load, the name stays."
           />
+          <Field
+            name="theme.font"
+            text="The typeface for the check, such as Paxalpay Sans. Letters, numbers, spaces, and hyphens only, up to 40 characters."
+          />
+          <Field
+            name="theme.fontUrl"
+            text="An https address of a .woff2, .woff, .ttf, or .otf file for that typeface. The check loads it in the browser."
+          />
           <p>
             The theme is only for display. It is not included in the result
             your API receives.
+          </p>
+        </Section>
+
+        <Section title="The secured line">
+          <p>
+            Every check shows a small line: a lock, the word Secured, and an
+            8-character code. The code is a SHA-256 fingerprint of this
+            opening. The same code comes back on the result as <Code>seal</Code>,
+            so your server can keep the mark the person saw.
           </p>
         </Section>
 

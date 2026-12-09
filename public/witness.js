@@ -109,6 +109,14 @@
     if (typeof theme.color === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(theme.color)) {
       clean.color = theme.color;
     }
+    if (typeof theme.font === "string") {
+      var font = theme.font.trim().slice(0, 40);
+      if (/^[A-Za-z0-9][A-Za-z0-9 .'-]*$/.test(font)) clean.font = font;
+    }
+    if (typeof theme.fontUrl === "string") {
+      var fontUrl = fontFile(theme.fontUrl);
+      if (fontUrl) clean.fontUrl = fontUrl;
+    }
     if (typeof theme.logo === "string") {
       try {
         var logo = new URL(theme.logo);
@@ -117,9 +125,21 @@
         /* A logo that is not an https address is ignored. */
       }
     }
-    if (!clean.name && !clean.color && !clean.logo) return "";
+    if (clean.fontUrl && !clean.font) clean.font = "HostBrand";
+    if (!clean.name && !clean.color && !clean.logo && !clean.font) return "";
     var encoded = JSON.stringify(clean);
     return encoded.length <= 1500 ? encoded : "";
+  }
+
+  function fontFile(value) {
+    try {
+      var url = new URL(value);
+      if (url.protocol !== "https:") return "";
+      if (!/\.(woff2|woff|ttf|otf)$/i.test(url.pathname)) return "";
+      return url.href;
+    } catch (e) {
+      return "";
+    }
   }
 
   function endpoint(opts) {

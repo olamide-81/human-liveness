@@ -16,6 +16,8 @@ const SCRIPT_TAG = `<script src="https://olamide-81.github.io/human-liveness-pre
     theme: {
       name: "Paxalpay",
       color: "#0B6E4F",
+      font: "Paxalpay Sans",
+      fontUrl: "https://paxalpay.example/font.woff2",
       logo: "https://paxalpay.example/logo.svg"
     },
     onSuccess: function (result) {
@@ -37,7 +39,7 @@ type WitnessHandle = {
 type WitnessCtor = new (options: {
   referenceId?: string;
   metadata?: Record<string, string | number | boolean | null>;
-  theme?: { name?: string; color?: string; logo?: string };
+  theme?: { name?: string; color?: string; font?: string; fontUrl?: string; logo?: string };
   endpoint?: string;
   onSuccess?: (result: WitnessResult) => void;
   onError?: (error: WitnessError) => void;

@@ -11,6 +11,10 @@ export type WitnessMetadata = Record<string, string | number | boolean | null>;
 export type WitnessTheme = {
   name?: string;
   color?: string;
+  /** Font family name, such as Paxalpay Sans. */
+  font?: string;
+  /** https address of a .woff2, .woff, .ttf, or .otf file for font. */
+  fontUrl?: string;
   logo?: string;
 };
 
@@ -23,6 +27,8 @@ export type WitnessResult = {
   selfieDataUrl: string;
   /** Crop of the face found on the uploaded ID. Absent on a liveness-only check. */
   idPortraitDataUrl?: string;
+  /** Short code shown on the check, so the same opening can be matched later. */
+  seal?: string;
   checks: {
     singleFace: true;
     centered: true;

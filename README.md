@@ -13,6 +13,8 @@ The guide is at [https://olamide-81.github.io/human-liveness-preview/docs/](http
     theme: {
       name: "Paxalpay",
       color: "#0B6E4F",
+      font: "Paxalpay Sans",
+      fontUrl: "https://paxalpay.example/font.woff2",
       logo: "https://paxalpay.example/logo.svg"
     },
     onSuccess: function (result) {
@@ -27,7 +29,7 @@ The guide is at [https://olamide-81.github.io/human-liveness-preview/docs/](http
 </script>
 ```
 
-Witness does not store the person and does not call their API. `theme` changes the name, accent color, and logo on the check. It is not part of the result.
+Witness does not store the person and does not call their API. `theme` changes the name, accent color, font, and logo on the check. It is not part of the result. Each check shows a short secured code, and that same code comes back as `seal`.
 
 ## Run it on your machine
 
