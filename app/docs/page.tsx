@@ -81,7 +81,7 @@ export default function DocsPage() {
         </Section>
 
         <Section title="What you send">
-          <Field name="referenceId" text="Your id for this person. If you send one, use at least 10 characters." />
+          <Field name="referenceId" text="Your id for this person. Any length is accepted, and it comes back on the result." />
           <Field
             name="metadata"
             text="Details you already know, such as a name. Values can be text, numbers, true, false, or null. They come back on the result unchanged."

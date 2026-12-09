@@ -24,7 +24,6 @@ import {
 import { WITNESS_SOURCE, type WitnessMetadata, type WitnessResult, type WitnessTheme } from "@/lib/types";
 
 type Screen =
-  | "bad-reference"
   | "id"
   | "starting"
   | "live"
@@ -39,7 +38,6 @@ type CheckMode = "liveness" | "match";
 
 type IdStatus = "empty" | "reading" | "ready" | "no-face" | "unclear" | "unreadable" | "too-big";
 
-const MIN_REFERENCE = 10;
 const MAX_ID_BYTES = 12 * 1024 * 1024;
 
 export function WitnessWidget({
@@ -52,11 +50,7 @@ export function WitnessWidget({
   theme?: WitnessTheme;
 }) {
   const givenReference = referenceId.trim();
-  const referenceTooShort =
-    givenReference.length > 0 && givenReference.length < MIN_REFERENCE;
-  const [screen, setScreen] = useState<Screen>(
-    referenceTooShort ? "bad-reference" : "starting",
-  );
+  const [screen, setScreen] = useState<Screen>("starting");
   const [session, setSession] = useState<SessionState>(() => createSession(0));
   const [selfie, setSelfie] = useState("");
   const [idPortrait, setIdPortrait] = useState("");
@@ -139,7 +133,7 @@ export function WitnessWidget({
     void loadHuman().catch(() => {
       /* The camera step shows this if the check still cannot load. */
     });
-    if (!referenceTooShort && !openedRef.current) {
+    if (!openedRef.current) {
       openedRef.current = true;
       modeRef.current = "liveness";
       void begin();
@@ -300,7 +294,6 @@ export function WitnessWidget({
   }, [screen]);
 
   async function begin() {
-    if (referenceTooShort) return;
     if (modeRef.current === "match" && !idEmbeddingRef.current) {
       setScreen("id");
       return;
@@ -497,7 +490,6 @@ export function WitnessWidget({
       />
 
       <div className="flex min-h-0 flex-1 flex-col px-5 pb-6">
-        {screen === "bad-reference" && <BadReference />}
         {screen === "id" && (
           <IdStep
             status={idStatus}
@@ -678,15 +670,6 @@ function IdStep({
         </Button>
       </div>
     </div>
-  );
-}
-
-function BadReference() {
-  return (
-    <StatusBlock
-      title="This check link is incomplete"
-      body={`The reference id needs at least ${MIN_REFERENCE} characters so the business can match it to the right person.`}
-    />
   );
 }
 
@@ -944,7 +927,6 @@ function StatusBlock({
 }
 
 function sectionLabel(screen: Screen): string {
-  if (screen === "bad-reference") return "Choose";
   if (screen === "id") return "ID photo";
   if (screen === "passed" || screen === "unmatched" || screen === "failed") return "Result";
   return "Camera";
